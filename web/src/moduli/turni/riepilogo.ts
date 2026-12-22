@@ -1,5 +1,6 @@
 import { aggiungiGiorni, giornoDi, inizioGiorno, intervalloMese } from '../../nucleo/calendario'
 import { eFestivo, SABATO_FESTIVO_PREDEFINITO } from '../../nucleo/festivita'
+import { compensoDi } from './amt'
 import { minuti, type DatiTurno, type TipoTurno } from './tipi'
 
 /**
@@ -11,7 +12,7 @@ import { minuti, type DatiTurno, type TipoTurno } from './tipi'
  * - `minutiInGiorniFestivi` conta i minuti lavorati in giorni festivi (anche la parte festiva di una notte);
  * - le ore di un turno sono quelle inserite a mano, se presenti;
  * - i turni AMT (casa di comunità) si contano a parte: non entrano in nessun totale della specializzazione;
- * - i compensi (AMT compresi) sono solo la somma di quelli inseriti a mano: l'app non li calcola.
+ * - i compensi sono quelli inseriti a mano; solo per i turni AMT, se manca, si calcola con la tariffa oraria.
  */
 export interface RiepilogoMensile {
   anno: number
@@ -27,12 +28,15 @@ export interface RiepilogoMensile {
   turniFestivi: number
   minutiInGiorniFestivi: number
   compensoCent: number
+  /** Parte di compensoCent che viene dai turni AMT. */
+  compensoAmtCent: number
   turniAmt: number
   minutiAmt: number
 }
 
 export interface OpzioniRiepilogo {
   sabatoFestivo?: boolean
+  tariffaAmtCent?: number
 }
 
 function somma<K>(mappa: Map<K, number>, chiave: K, valore: number) {
@@ -45,14 +49,15 @@ export function calcolaRiepilogo(turni: DatiTurno[], anno: number, mese: number,
   const r: RiepilogoMensile = {
     anno, mese, numeroTurni: 0, minutiTotali: 0,
     minutiPerSede: new Map(), minutiPerTipo: new Map(), turniPerTipo: new Map(),
-    notti: 0, guardieGiorno: 0, turniFestivi: 0, minutiInGiorniFestivi: 0, compensoCent: 0, turniAmt: 0, minutiAmt: 0,
+    notti: 0, guardieGiorno: 0, turniFestivi: 0, minutiInGiorniFestivi: 0, compensoCent: 0, compensoAmtCent: 0, turniAmt: 0, minutiAmt: 0,
   }
 
   for (const turno of turni) {
     if (turno.inizio < periodo.inizio || turno.inizio >= periodo.fine) continue
     const m = minuti(turno)
-    if (turno.compensoCent !== undefined) r.compensoCent += turno.compensoCent
-    if (turno.tipo === 'amt') { r.turniAmt += 1; r.minutiAmt += m; continue }
+    const compenso = compensoDi(turno, opzioni.tariffaAmtCent) ?? 0
+    r.compensoCent += compenso
+    if (turno.tipo === 'amt') { r.compensoAmtCent += compenso; r.turniAmt += 1; r.minutiAmt += m; continue }
     r.numeroTurni += 1
     r.minutiTotali += m
     somma(r.minutiPerSede, turno.sedeId, m)

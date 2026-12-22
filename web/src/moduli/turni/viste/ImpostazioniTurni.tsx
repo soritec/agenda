@@ -7,7 +7,7 @@ import { Campo, Foglio, mostraAvviso } from '../../../interfaccia/componenti'
 import { IconaAvanti } from '../../../interfaccia/icone'
 import { TIPI_TURNO, TITOLI_TIPO_TURNO, tipoTurnoDa } from '../tipi'
 import { COLORI_AMT, coloreAmtDa, coloreLibero, NOMI_COLORI_AMT } from '../amt'
-import { classeSigla, minutiDaOrario, orarioDaMinuti, perId } from '../supporto'
+import { centesimiDaTesto, classeSigla, minutiDaOrario, orarioDaMinuti, perId, testoDaCentesimi } from '../supporto'
 import { infoMancanti, vociMancanti } from '../catalogoScuola'
 import { conOrariFissi } from '../senzaOrari'
 
@@ -30,6 +30,7 @@ export function ImpostazioniTurni() {
   const sedi = useCollezione('sedi')
   const impostazioni = useImpostazioni()
   const [modifica, setModifica] = useState<Modifica>()
+  const [tariffa, setTariffa] = useState<string>()
   const [casa, setCasa] = useState<string>()
   const mappaSedi = perId(sedi)
   const tutti = [...(modelli ?? [])].sort((a, b) => a.ordine - b.ordine || a.nome.localeCompare(b.nome))
@@ -88,6 +89,19 @@ export function ImpostazioniTurni() {
         <div className="riga-azioni">
           <button type="button" className="pulsante primario" onClick={() => setModifica({ tipo: 'modello', amt: true })}>+ Nuovo turno AMT</button>
         </div>
+        <form className="campo" onSubmit={(e) => {
+          e.preventDefault()
+          const cent = centesimiDaTesto(tariffa ?? '')
+          if (tariffa === undefined || cent === null) return
+          void salvaImpostazioni({ tariffaAmtCent: cent || undefined }).then(() => { setTariffa(undefined); mostraAvviso(cent ? 'Tariffa salvata' : 'Tariffa tolta') })
+        }}>
+          <label htmlFor="tariffa-amt">Tariffa oraria (€)</label>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <input id="tariffa-amt" className="crescente" inputMode="decimal" placeholder="Es. 30,50" autoComplete="off" value={tariffa ?? testoDaCentesimi(impostazioni?.tariffaAmtCent)} onChange={(e) => setTariffa(e.target.value)} />
+            <button type="submit" className="pulsante" disabled={tariffa === undefined || centesimiDaTesto(tariffa) === null}>Salva</button>
+          </div>
+          <span className="secondario piccolo">Il compenso di ogni turno AMT è ore × tariffa. Se nel turno scrivi un importo a mano, vale quello.</span>
+        </form>
         <span className="secondario piccolo">Nel calendario hanno un bordo colorato. Le ore si contano a parte da quelle della specializzazione.</span>
       </Sezione>
 

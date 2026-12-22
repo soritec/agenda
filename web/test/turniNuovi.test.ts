@@ -4,6 +4,7 @@ import { giorniMalattia, turniFatti } from '../src/moduli/turni/malattia'
 import { scambiaNelGiorno } from '../src/moduli/turni/ordineGiorno'
 import { intervallo, intervalloTuttoIlGiorno } from '../src/moduli/turni/orari'
 import { calcolaRiepilogo } from '../src/moduli/turni/riepilogo'
+import { compensoDi } from '../src/moduli/turni/amt'
 import { sediProposte } from '../src/moduli/turni/sedi'
 import { smontiDaCreare } from '../src/moduli/turni/smonto'
 import { classeSigla, datiDa, elencoNomi, fasceDelGiorno, nomiUsati, sedeEffettiva, testoAlPassaggio, turniPerGiorno } from '../src/moduli/turni/supporto'
@@ -31,6 +32,20 @@ describe('turni AMT', () => {
   it('si contano a parte', () => {
     const r = calcolaRiepilogo(turni.map(datiDa), 2026, 12)
     expect([r.numeroTurni, r.minutiTotali, r.turniAmt, r.minutiAmt, r.compensoCent, r.turniFestivi]).toEqual([1, 360, 1, 360, 24000, 0])
+  })
+  it('il compenso si calcola con la tariffa oraria, se non è scritto a mano', () => {
+    const amt = (id: string, giorno: number, extra: Partial<Turno> = {}) => conOra(id, giorno, 8, 14, { tipo: 'amt', ...extra })
+    expect(compensoDi(amt('a', 1), 3000)).toBe(18000)
+    expect(compensoDi(amt('a', 1, { minutiManuali: 390 }), 3001)).toBe(19507)
+    expect(compensoDi(amt('a', 1, { compensoCent: 10000 }), 3000)).toBe(10000)
+    expect(compensoDi(amt('a', 1, { tuttoIlGiorno: true }), 3000)).toBeUndefined()
+    expect(compensoDi(amt('a', 1), undefined)).toBeUndefined()
+    expect(compensoDi(conOra('b', 1, 8, 14), 3000)).toBeUndefined()
+    const t = [amt('a', 1), amt('b', 2, { compensoCent: 10000 }), conOra('c', 3, 8, 14, { compensoCent: 500 })]
+    const r = calcolaRiepilogo(t.map(datiDa), 2026, 12, { tariffaAmtCent: 3000 })
+    expect([r.compensoAmtCent, r.compensoCent]).toEqual([28000, 28500])
+    const v = vociDelMese({ categorie: [], movimenti: [], ricorrenti: [], turni: [t[0]!], tariffaAmtCent: 3000 }, '2026-12')
+    expect(v.map((x) => [x.titolo, x.importoCent, x.daIncassare])).toEqual([['Turno AMT', 18000, true]])
   })
   it('hanno il loro colore e non prendono la sede dell’ospedale', () => {
     expect(classeSigla('amt', 'rosa')).toBe('sigla t-amt amt-rosa')

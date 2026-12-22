@@ -4,7 +4,7 @@ import { cambioDaTesto, cambioDelGiorno, converti, testoCambio } from '../cambio
 import { istante } from '../../../nucleo/calendario'
 import * as F from '../../../nucleo/formati'
 import { elimina, ripristina, salva } from '../../../dati/archivio'
-import { useCollezione } from '../../../dati/hooks'
+import { useCollezione, useImpostazioni } from '../../../dati/hooks'
 import type { CategoriaBudget, Movimento, ObiettivoRisparmio, Ricorrente } from '../../../dati/modello'
 import { blobCSV, type TabellaExport } from '../../../export/csv'
 import { condividiOScarica, creaPdf, scarica } from '../../../export/pdf'
@@ -33,6 +33,7 @@ function useDatiBudget() {
   const giornate = useCollezione('ferie')
   const tasse = useCollezione('tasse')
   const obiettivi = useCollezione('obiettiviRisparmio')
+  const tariffaAmtCent = useImpostazioni()?.tariffaAmtCent
   const casa = useCollezione('casa')
   const stanze = useCollezione('stanze')
   const bollette = useCollezione('bollette')
@@ -40,12 +41,12 @@ function useDatiBudget() {
   const dati: DatiBudget = useMemo(() => ({
     categorie: [...(categorie ?? [])].sort((a, b) => a.ordine - b.ordine), movimenti: movimenti ?? [], ricorrenti: ricorrenti ?? [], 
     // Un turno saltato per malattia non porta compenso (a meno che sia già segnato pagato).
-    turni: (turni ?? []).filter((t) => t.stato === 'pagato' || !saltato(t, giorniMalattia(giornate))), tasse: tasse ?? [],
+    turni: (turni ?? []).filter((t) => t.stato === 'pagato' || !saltato(t, giorniMalattia(giornate))), tariffaAmtCent, tasse: tasse ?? [],
     obiettivi: [...(obiettivi ?? [])].sort((a, b) => a.creatoIl - b.creatoIl),
     // La Casa (affitto, bills, quote delle coinquiline) entra da sola nel budget.
     altreVoci: (mese: string) => vociCasaDelMese({ casa: casa?.[0], stanze: stanze ?? [], bollette: bollette ?? [], pagamenti: pagamentiCasa ?? [] }, mese,
       { uscita: idPredefinita('Casa'), entrata: idPredefinita('Altre entrate') }),
-  }), [categorie, movimenti, ricorrenti, turni, giornate, tasse, obiettivi, casa, stanze, bollette, pagamentiCasa])
+  }), [categorie, movimenti, ricorrenti, turni, tariffaAmtCent, giornate, tasse, obiettivi, casa, stanze, bollette, pagamentiCasa])
   return { dati, pronto: Boolean(categorie && movimenti && ricorrenti) }
 }
 
@@ -116,7 +117,8 @@ export function Budget({ meseParam }: { meseParam?: string | null }) {
   async function incassa(v: Voce) {
     if (v.origine === 'turno') {
       const t = dati.turni?.find((x) => x.id === v.id)
-      if (t) await salva('turni', { ...t, stato: 'pagato' })
+      // Una volta incassato, l'importo resta quello anche se poi cambia la tariffa.
+      if (t) await salva('turni', { ...t, stato: 'pagato', compensoCent: v.importoCent })
     } else {
       const m = dati.movimenti.find((x) => x.id === v.id)
       if (m) await salva('movimenti', { ...m, daIncassare: undefined })

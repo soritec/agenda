@@ -6,6 +6,7 @@ import { useCollezione, useImpostazioni } from '../../../dati/hooks'
 import { blobCSV, type TabellaExport } from '../../../export/csv'
 import { IconaAvanti, IconaIndietro } from '../../../interfaccia/icone'
 import { parametroMese } from '../../../interfaccia/navigazione'
+import { compensoDi } from '../amt'
 import { giorniMalattia, saltato, turniFatti } from '../malattia'
 import { calcolaRiepilogo } from '../riepilogo'
 import { minuti, TITOLI_TIPO_TURNO, tipoTurnoDa, type TipoTurno } from '../tipi'
@@ -24,9 +25,10 @@ export function RiepilogoTurni({ anno, mese }: { anno: number; mese: number }) {
   const mappaSedi = useMemo(() => perId(sedi), [sedi])
   const mappaModelli = useMemo(() => perId(modelli), [modelli])
   const sabatoFestivo = impostazioni?.sabatoFestivo
+  const tariffaAmtCent = impostazioni?.tariffaAmtCent
   const riepilogo = useMemo(
-    () => (impostazioni && turni ? calcolaRiepilogo(turniFatti(turni, malattia).map((t) => datiConSede(t, assegnazioni)), anno, mese, { sabatoFestivo }) : undefined),
-    [impostazioni, sabatoFestivo, turni, malattia, assegnazioni, anno, mese],
+    () => (impostazioni && turni ? calcolaRiepilogo(turniFatti(turni, malattia).map((t) => datiConSede(t, assegnazioni)), anno, mese, { sabatoFestivo, tariffaAmtCent }) : undefined),
+    [impostazioni, sabatoFestivo, tariffaAmtCent, turni, malattia, assegnazioni, anno, mese],
   )
 
   if (!riepilogo || !turni) return null
@@ -46,6 +48,7 @@ export function RiepilogoTurni({ anno, mese }: { anno: number; mese: number }) {
       titolo: `Turni ${nomeMese}`,
       intestazioni: ['Data', 'Inizio', 'Fine', 'Ore', 'Turno', 'Tipo', 'Sede', 'Stato', 'Festivo', 'Compenso €', 'Note'],
       righe: delMese.map((t) => {
+        const compenso = saltato(t, malattia) ? t.compensoCent : compensoDi(t, tariffaAmtCent)
         const idSede = sedeEffettiva(t, assegnazioni)
         const sede = idSede ? mappaSedi.get(idSede) : undefined
         return [
@@ -58,7 +61,7 @@ export function RiepilogoTurni({ anno, mese }: { anno: number; mese: number }) {
           { tipo: 'testo', valore: sede?.nome ?? '' },
           { tipo: 'testo', valore: TITOLI_STATO[t.stato] },
           { tipo: 'testo', valore: eFestivo(t.inizio, { sabatoFestivo }) ? 'sì' : 'no' },
-          t.compensoCent !== undefined ? { tipo: 'importo', centesimi: t.compensoCent } : { tipo: 'vuota' },
+          compenso !== undefined ? { tipo: 'importo', centesimi: compenso } : { tipo: 'vuota' },
           { tipo: 'testo', valore: t.note ?? '' },
         ]
       }),
@@ -132,14 +135,14 @@ export function RiepilogoTurni({ anno, mese }: { anno: number; mese: number }) {
       {riepilogo.turniAmt > 0 && (
         <section className="scheda">
           <div className="secondario piccolo">Turni AMT, contati a parte</div>
-          <div className="numeri" style={{ fontSize: 22, fontWeight: 600 }}>{riepilogo.turniAmt === 1 ? '1 turno' : `${riepilogo.turniAmt} turni`} · {F.durata(riepilogo.minutiAmt)}</div>
+          <div className="numeri" style={{ fontSize: 22, fontWeight: 600 }}>{riepilogo.turniAmt === 1 ? '1 turno' : `${riepilogo.turniAmt} turni`} · {F.durata(riepilogo.minutiAmt)}{riepilogo.compensoAmtCent > 0 ? ` · ${F.importo(riepilogo.compensoAmtCent)}` : ''}</div>
         </section>
       )}
 
-      {riepilogo.compensoCent > 0 && (
+      {riepilogo.compensoCent > riepilogo.compensoAmtCent && (
         <section className="scheda">
-          <div className="secondario piccolo">Compensi inseriti da te</div>
-          <div className="numeri" style={{ fontSize: 22, fontWeight: 600 }}>{F.importo(riepilogo.compensoCent)}</div>
+          <div className="secondario piccolo">Altri compensi inseriti da te</div>
+          <div className="numeri" style={{ fontSize: 22, fontWeight: 600 }}>{F.importo(riepilogo.compensoCent - riepilogo.compensoAmtCent)}</div>
         </section>
       )}
 

@@ -1,3 +1,4 @@
+import { compensoDi } from '../turni/amt'
 import type { CategoriaBudget, Movimento, ObiettivoRisparmio, Ricorrente, Tassa, Turno } from '../../dati/modello'
 import { componenti, giornoDi } from '../../nucleo/calendario'
 import { chiaveGiorno, giornoDaChiave } from '../turni/supporto'
@@ -116,6 +117,8 @@ export interface DatiBudget {
   movimenti: Movimento[]
   ricorrenti: Ricorrente[]
   turni?: Turno[]
+  /** Tariffa oraria dei turni AMT: calcola il compenso di quelli in cui non è scritto a mano. */
+  tariffaAmtCent?: number
   tasse?: Tassa[]
   obiettivi?: ObiettivoRisparmio[]
   /** Voci calcolate da altre sezioni (es. la Casa: affitto, bills, quote delle coinquiline). */
@@ -152,10 +155,11 @@ export function vociDelMese(d: DatiBudget, mese: string): Voce[] {
     voci.push({ chiave: `r:${r.id}:${mese}`, origine: 'ricorrente', id: r.id, tipo: tipoDa(r.tipo), importoCent: r.importoCent, giorno, categoriaId: r.categoriaId, titolo: r.descrizione || titoloRisparmio(tipoDa(r.tipo)) || nomi.get(r.categoriaId) || 'Fisso', obiettivoId: r.obiettivoId, colMese: r.colMese })
   }
   for (const t of d.turni ?? []) {
-    if (!t.compensoCent) continue
+    const importoCent = compensoDi(t, d.tariffaAmtCent)
+    if (!importoCent) continue
     const giorno = chiaveGiorno(giornoDi(t.inizio))
     if (meseDi(giorno) !== mese) continue
-    voci.push({ chiave: `t:${t.id}`, origine: 'turno', id: t.id, tipo: 'entrata', importoCent: t.compensoCent, giorno, categoriaId: categoriaTurno(t), titolo: tipoTurnoDa(t.tipo) === 'amt' ? 'Turno AMT' : nomi.get(categoriaTurno(t)) ?? 'Compenso turno', daIncassare: t.stato !== 'pagato' })
+    voci.push({ chiave: `t:${t.id}`, origine: 'turno', id: t.id, tipo: 'entrata', importoCent, giorno, categoriaId: categoriaTurno(t), titolo: tipoTurnoDa(t.tipo) === 'amt' ? 'Turno AMT' : nomi.get(categoriaTurno(t)) ?? 'Compenso turno', daIncassare: t.stato !== 'pagato' })
   }
   // Le tasse universitarie (sezione Specializzazione) contano come uscite, senza riscriverle qui.
   for (const t of d.tasse ?? []) {

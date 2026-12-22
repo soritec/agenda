@@ -23,7 +23,7 @@ import type { VoceScuola as Voce } from '../scuola'
 import { SceltaOspedale } from './SceltaOspedale'
 import { SvuotaMese } from './SvuotaMese'
 import { assegnazioneDelMese } from '../assegnazioni'
-import { IconaAvanti, IconaCestino, IconaImpostazioni, IconaIndietro, IconaPiu, IconaStampa, IconaArticolo } from '../../../interfaccia/icone'
+import { IconaAvanti, IconaCestino, IconaImpostazioni, IconaIndietro, IconaPiu, IconaSalvadanaio, IconaStampa, IconaArticolo } from '../../../interfaccia/icone'
 import { parametroMese } from '../../../interfaccia/navigazione'
 import { sovrapposizioni } from '../controlli'
 import { calcolaRiepilogo } from '../riepilogo'
@@ -109,9 +109,10 @@ export function VistaTurni({ anno, mese }: { anno: number; mese: number }) {
   const mappaSedi = useMemo(() => perId(sedi), [sedi])
   const perGiorno = useMemo(() => turniPerGiorno(turni ?? []), [turni])
   const sabatoFestivo = impostazioni?.sabatoFestivo
+  const tariffaAmtCent = impostazioni?.tariffaAmtCent
   const riepilogo = useMemo(
-    () => (turni && impostazioni ? calcolaRiepilogo(turniFatti(turni, malattia).map((t) => datiConSede(t, assegnazioni)), anno, mese, { sabatoFestivo }) : undefined),
-    [turni, malattia, assegnazioni, impostazioni, sabatoFestivo, anno, mese],
+    () => (turni && impostazioni ? calcolaRiepilogo(turniFatti(turni, malattia).map((t) => datiConSede(t, assegnazioni)), anno, mese, { sabatoFestivo, tariffaAmtCent }) : undefined),
+    [tariffaAmtCent, turni, malattia, assegnazioni, impostazioni, sabatoFestivo, anno, mese],
   )
   const delMese = useMemo(() => {
     const { inizio, fine } = intervalloMese(anno, mese)
@@ -174,6 +175,14 @@ export function VistaTurni({ anno, mese }: { anno: number; mese: number }) {
         <a className="pulsante" href={`#/turni?mese=${parametroMese(g0.anno, g0.mese)}`} title="Torna al mese di oggi"
           style={{ minWidth: 150, fontWeight: 600, textTransform: 'capitalize' }}>{F.mese(istante(anno, mese, 1))}</a>
         <a className="pulsante tondo" href={`#/turni?mese=${successivo}`} aria-label="Mese successivo"><IconaAvanti dimensione={18} /></a>
+        {riepilogo && riepilogo.turniAmt > 0 && (riepilogo.compensoAmtCent > 0 || !tariffaAmtCent) && (
+          <a className="extra-amt" href={riepilogo.compensoAmtCent > 0 ? '#/budget?mese=' + qui : '#/turni/impostazioni'}>
+            <IconaSalvadanaio dimensione={18} />
+            {riepilogo.compensoAmtCent > 0
+              ? <span>Extra AMT <strong className="numeri">+{F.importo(riepilogo.compensoAmtCent)}</strong></span>
+              : <span>Scrivi la tariffa AMT</span>}
+          </a>
+        )}
       </div>
 
       {modelli && modelli.length === 0 && (

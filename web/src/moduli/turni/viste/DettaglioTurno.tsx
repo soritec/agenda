@@ -3,11 +3,12 @@ import { componenti, giornoDi } from '../../../nucleo/calendario'
 import * as F from '../../../nucleo/formati'
 import { salva } from '../../../dati/archivio'
 import { aggiungiSmonti, eliminaTurno as eliminaTurnoConSmonto } from '../smonto'
-import { useCollezione } from '../../../dati/hooks'
+import { useCollezione, useImpostazioni } from '../../../dati/hooks'
 import type { Turno } from '../../../dati/modello'
 import { Avviso, Campo, mostraAvviso, NotaPrivacy } from '../../../interfaccia/componenti'
 import { parametroMese, vai } from '../../../interfaccia/navigazione'
 import { avvisi as calcolaAvvisi } from '../controlli'
+import { compensoDi } from '../amt'
 import { giorniMalattia, saltato } from '../malattia'
 import { sedeDaNome, sediProposte } from '../sedi'
 import { CampoNomi } from './CampoNomi'
@@ -57,6 +58,7 @@ export function DettaglioTurno({ id }: { id: string }) {
   const sedi = useCollezione('sedi')
   const assegnazioni = useCollezione('assegnazioni')
   const giornate = useCollezione('ferie')
+  const tariffaAmt = useImpostazioni()?.tariffaAmtCent
   const turno = turni?.find((t) => t.id === id)
   const [bozza, setBozza] = useState<Bozza>()
 
@@ -113,12 +115,16 @@ export function DettaglioTurno({ id }: { id: string }) {
     return !tuttoIlGiorno && m && bozza.inizio === bozza.fine ? { inizio: orarioDaMinuti(m.minutoInizio), fine: orarioDaMinuti(m.minutoFine) } : {}
   }
 
+  /** Turni AMT: compenso calcolato con la tariffa, usato se il campo resta vuoto. */
+  const daCalcolare = orari ? { ...orari, tipo: bozza.tipo, tuttoIlGiorno: bozza.tuttoIlGiorno, minutiManuali: minutiManuali ?? undefined } : undefined
+  const compensoCalcolato = daCalcolare && compensoDi(daCalcolare, tariffaAmt)
+
   async function conferma() {
     if (!turno || !bozza || !orari || !valido) return
     const salvato = await salva('turni', {
       ...turno, ...orari, tuttoIlGiorno: bozza.tuttoIlGiorno || undefined, tipo: bozza.tipo, stato: bozza.stato,
       sedeId: bozza.tipo === 'amt' ? await sedeDaNome(bozza.sedeAmt ?? nomeSede(bozza.sedeId)) : bozza.sedeId || undefined,
-      minutiManuali: minutiManuali ?? undefined, compensoCent: compensoCent ?? undefined, note: bozza.note.trim() || undefined,
+      minutiManuali: minutiManuali ?? undefined, compensoCent: compensoCent ?? (bozza.stato === 'pagato' ? compensoCalcolato : undefined), note: bozza.note.trim() || undefined,
       strutturato: bozza.strutturato.trim() || undefined, specializzandi: elencoNomi(bozza.specializzandi).join(', ') || undefined,
     })
     await aggiungiSmonti([salvato])
@@ -191,9 +197,16 @@ export function DettaglioTurno({ id }: { id: string }) {
             <input inputMode="decimal" placeholder={minutiOrari !== undefined ? `${F.durata(minutiOrari)} dagli orari` : ''} value={bozza.ore} onChange={(e) => aggiorna({ ore: e.target.value })} />
           </Campo>
           <Campo etichetta="Compenso in € (facoltativo)">
-            <input inputMode="decimal" placeholder="—" value={bozza.compenso} onChange={(e) => aggiorna({ compenso: e.target.value })} />
+            <input inputMode="decimal" placeholder={compensoCalcolato ? `${testoDaCentesimi(compensoCalcolato)} calcolato` : '—'} value={bozza.compenso} onChange={(e) => aggiorna({ compenso: e.target.value })} />
           </Campo>
         </div>
+        {bozza.tipo === 'amt' && compensoCent === undefined && (
+          <span className="secondario piccolo">
+            {!tariffaAmt ? <>Per calcolare il compenso scrivi la tariffa oraria in <a href="#/turni/impostazioni">Turni tipo e sedi</a>.</>
+              : compensoCalcolato && daCalcolare ? `Compenso calcolato: ${F.durata(minuti({ ...datiDa(turno), ...daCalcolare, tipo: 'amt' }))} × ${F.importo(tariffaAmt)} = ${F.importo(compensoCalcolato)}. Se scrivi un importo, vale quello.`
+                : 'Il compenso si calcola quando scrivi gli orari o le ore.'}
+          </span>
+        )}
         {minutiManuali === null && <Avviso>Scrivi le ore come 7,5 oppure 7:30.</Avviso>}
         {compensoCent === null && <Avviso>Scrivi il compenso come 120 oppure 120,50.</Avviso>}
         {bozza.tipo !== 'amt' && (

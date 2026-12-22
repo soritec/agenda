@@ -526,6 +526,8 @@ export interface Impostazioni {
   matricolaUniversita?: string
   /** Come compare il proprio nome nei file dei turni (es. il cognome), per leggerli in automatico. */
   nomeNeiTurni?: string
+  /** Tariffa oraria dei turni AMT, in centesimi: serve a calcolarne il compenso. */
+  tariffaAmtCent?: number
   /** Passi predefiniti delle nuove application. */
   passiApplication?: string[]
   /** Per la sincronizzazione: vince l'impostazione modificata più di recente. */
