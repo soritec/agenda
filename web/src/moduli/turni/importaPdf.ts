@@ -18,6 +18,8 @@ export interface TurnoLetto {
   giornata?: 'riposo' | 'ferie'
   /** Sigla com'è scritta nel file, se diversa da `sigla`. */
   nelFile?: string
+  /** Chi altro ha lo stesso turno quel giorno, secondo il file. */
+  colleghi?: string[]
 }
 
 export const MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre']
@@ -42,6 +44,23 @@ export function meseDelFile(pezzi: PezzoTesto[]): string | undefined {
     if (m) return `${m[2]}-${String(MESI.indexOf(m[1]!) + 1).padStart(2, '0')}`
   }
   return undefined
+}
+
+/** Le guardie dello stesso orario si fanno insieme, anche se la sigla cambia (triage o sala parto). */
+const GRUPPO_GUARDIA: Record<string, string> = { g: 'giorno', gg: 'giorno', gsp: 'giorno', n: 'notte', gn: 'notte', nsp: 'notte' }
+const gruppoSigla = (sigla: string) => GRUPPO_GUARDIA[normalizza(sigla)] ?? normalizza(sigla)
+
+/** "ROSSI" → "Rossi"; i nomi già scritti con le minuscole restano come sono. */
+const nomePulito = (t: string) => {
+  const s = t.replace(/\s+/g, ' ').trim()
+  return s === s.toUpperCase() ? s.toLowerCase().replace(/(^|[\s'’-])(\p{L})/gu, (_, p: string, l: string) => p + l.toUpperCase()) : s
+}
+/** Un nome di persona: comincia con una lettera, almeno tre caratteri, niente numeri né sigle note. */
+const sembraNome = (t: string) => /^\p{L}[\p{L}\s.'’-]{2,}$/u.test(t.trim()) && !DA_SALTARE.has(normalizza(t))
+
+function conColleghi(t: TurnoLetto, nomi: string[]): TurnoLetto {
+  const unici = [...new Map(nomi.map((n) => [normalizza(n), nomePulito(n)])).values()].sort((a, b) => a.localeCompare(b))
+  return unici.length && !t.giornata ? { ...t, colleghi: unici } : t
 }
 
 interface Casella { testo: string; x: number; centro: number }
@@ -88,18 +107,32 @@ function colonneGriglia(pezzi: PezzoTesto[]): { y: number; inizio: number; passo
 /** Griglia del mese: ogni giorno ha più caselle (mattina, pomeriggio…); pezzi uguali nello stesso giorno sono un turno solo. */
 function turniDellaGriglia(pezzi: PezzoTesto[], griglia: NonNullable<ReturnType<typeof colonneGriglia>>, cercati: Set<string>, mese: string): TurnoLetto[] {
   const turni: TurnoLetto[] = []
-  for (const nome of pezzi.filter((p) => p.x < griglia.inizio && p.y > griglia.y && cercati.has(normalizza(p.testo)))) {
+  const rigaDi = (y: number) => {
+    const out: TurnoLetto[] = []
     for (const p of pezzi) {
-      if (p.x < griglia.inizio || Math.abs(p.y - nome.y) > 3) continue
+      if (p.x < griglia.inizio || Math.abs(p.y - y) > 3) continue
       const n = Math.floor((p.x - griglia.inizio) / griglia.passo) + 1
       const scritta = p.testo.trim()
       const k = normalizza(scritta)
       if (n > griglia.ultimo || k === 'x' || DA_SALTARE.has(k)) continue
       const sigla = SIGLE_ESATTE[scritta] ?? SIGLE_GRIGLIA[k] ?? scritta
-      turni.push({
+      out.push({
         giorno: `${mese}-${String(n).padStart(2, '0')}`, sigla, colonna: '', giornata: GIORNATE_GRIGLIA[k],
         ...(sigla !== scritta ? { nelFile: scritta } : {}),
       })
+    }
+    return out
+  }
+  for (const nome of pezzi.filter((p) => p.x < griglia.inizio && p.y > griglia.y && cercati.has(normalizza(p.testo)))) {
+    // Gli altri nomi stanno nella stessa colonna del proprio (allineati a sinistra o al centro).
+    const centro = nome.x + nome.larghezza / 2
+    const altri = pezzi
+      .filter((p) => p.x < griglia.inizio && p.y > griglia.y && Math.abs(p.y - nome.y) > 3 && !cercati.has(normalizza(p.testo)) && sembraNome(p.testo)
+        && (Math.abs(p.x - nome.x) <= 4 || Math.abs(p.x + p.larghezza / 2 - centro) <= 4))
+      .map((p) => ({ nome: p.testo, turni: new Set(rigaDi(p.y).filter((t) => !t.giornata).map((t) => `${t.giorno}|${gruppoSigla(t.sigla)}`)) }))
+    for (const t of rigaDi(nome.y)) {
+      const k = `${t.giorno}|${gruppoSigla(t.sigla)}`
+      turni.push(conColleghi(t, altri.filter((x) => x.turni.has(k)).map((x) => x.nome)))
     }
   }
   return turni
@@ -133,22 +166,39 @@ export function leggiTurni(pezzi: PezzoTesto[], nomi: string[]): { mese?: string
         for (const col of colonne) if (col.x - 6 <= c.centro) scelta = col
         return scelta
       }
+      /** Sigla di una colonna con i nomi nelle caselle: l'ultima parola se corta (G, N, GSP…), altrimenti tutta l'intestazione. */
+      const siglaColonna = (col: Casella) => {
+        const ultima = col.testo.trim().split(/\s+/).pop() ?? ''
+        return ultima.length <= 4 && /^[A-Za-z]+$/.test(ultima) ? ultima.toUpperCase() : col.testo
+      }
+      const sigleIn = (c: Casella) => c.testo.split(/[\s,+/]+/).filter((s) => s && !DA_SALTARE.has(normalizza(s)))
+      const altreCaselle = riga.slice(1).flatMap((c) => { const col = colonnaDi(c); return col && !cercati.has(normalizza(col.testo)) && !cercati.has(normalizza(c.testo)) ? [{ c, col }] : [] })
       for (const c of riga.slice(1)) {
         const col = colonnaDi(c)
         if (!col) continue
         if (cercati.has(normalizza(col.testo))) {
           // Una colonna per persona: nella casella c'è la sigla.
-          for (const s of c.testo.split(/[\s,+/]+/)) if (s && !DA_SALTARE.has(normalizza(s))) turni.push({ giorno: chiave, sigla: s, colonna: col.testo })
+          for (const s of sigleIn(c)) {
+            turni.push(conColleghi({ giorno: chiave, sigla: s, colonna: col.testo },
+              altreCaselle.filter((x) => sembraNome(x.col.testo) && sigleIn(x.c).some((y) => gruppoSigla(y) === gruppoSigla(s))).map((x) => x.col.testo)))
+          }
         } else if (cercati.has(normalizza(c.testo))) {
-          // Nome nella casella: la sigla è l'ultima parola dell'intestazione se corta (G, N, GSP…), altrimenti l'intestazione.
-          const ultima = col.testo.trim().split(/\s+/).pop() ?? ''
-          turni.push({ giorno: chiave, sigla: ultima.length <= 4 && /^[A-Za-z]+$/.test(ultima) ? ultima.toUpperCase() : col.testo, colonna: col.testo })
+          // Nome nella casella: la sigla viene dall'intestazione, i colleghi dalle altre colonne dello stesso turno.
+          const sigla = siglaColonna(col)
+          turni.push(conColleghi({ giorno: chiave, sigla, colonna: col.testo },
+            altreCaselle.filter((x) => sembraNome(x.c.testo) && gruppoSigla(siglaColonna(x.col)) === gruppoSigla(sigla)).map((x) => x.c.testo)))
         }
       }
     }
   }
   const visti = new Set<string>()
   return { mese, turni: turni.filter((t) => { const k = `${t.giorno}|${normalizza(t.sigla)}`; if (visti.has(k)) return false; visti.add(k); return true }).sort((a, b) => a.giorno.localeCompare(b.giorno)) }
+}
+
+/** Unisce i colleghi trovati in due file per lo stesso turno. */
+export function unisciColleghi(a: string[] = [], b: string[] = []): string[] | undefined {
+  const tutti = [...new Map([...a, ...b].map((n) => [normalizza(n), n])).values()]
+  return tutti.length ? tutti : undefined
 }
 
 /** Turno tipo con la stessa sigla (senza badare a maiuscole, punti e spazi). */

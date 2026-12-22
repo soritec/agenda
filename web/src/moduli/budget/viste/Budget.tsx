@@ -10,6 +10,7 @@ import { blobCSV, type TabellaExport } from '../../../export/csv'
 import { condividiOScarica, creaPdf, scarica } from '../../../export/pdf'
 import { Campo, Foglio, mostraAvviso, NotaPrivacy } from '../../../interfaccia/componenti'
 import { IconaAvanti, IconaIndietro, IconaSalvadanaio } from '../../../interfaccia/icone'
+import { giorniMalattia, saltato } from '../../turni/malattia'
 import { chiaveGiorno, giornoDaChiave, oggi } from '../../turni/supporto'
 import {
   CATEGORIA_RISPARMI, centesimiDa, idPredefinita, leggiMovimentoVeloce, riportoDaiMesiPrima, statoRisparmi, type TipoVoce, prossimeScadenze, riepilogo, spostaMese, vociDelMese, type DatiBudget, type TipoMovimento, type Voce,
@@ -29,6 +30,7 @@ function useDatiBudget() {
   const movimenti = useCollezione('movimenti')
   const ricorrenti = useCollezione('ricorrenti')
   const turni = useCollezione('turni')
+  const giornate = useCollezione('ferie')
   const tasse = useCollezione('tasse')
   const obiettivi = useCollezione('obiettiviRisparmio')
   const casa = useCollezione('casa')
@@ -36,12 +38,14 @@ function useDatiBudget() {
   const bollette = useCollezione('bollette')
   const pagamentiCasa = useCollezione('pagamentiCasa')
   const dati: DatiBudget = useMemo(() => ({
-    categorie: [...(categorie ?? [])].sort((a, b) => a.ordine - b.ordine), movimenti: movimenti ?? [], ricorrenti: ricorrenti ?? [], turni: turni ?? [], tasse: tasse ?? [],
+    categorie: [...(categorie ?? [])].sort((a, b) => a.ordine - b.ordine), movimenti: movimenti ?? [], ricorrenti: ricorrenti ?? [], 
+    // Un turno saltato per malattia non porta compenso (a meno che sia già segnato pagato).
+    turni: (turni ?? []).filter((t) => t.stato === 'pagato' || !saltato(t, giorniMalattia(giornate))), tasse: tasse ?? [],
     obiettivi: [...(obiettivi ?? [])].sort((a, b) => a.creatoIl - b.creatoIl),
     // La Casa (affitto, bills, quote delle coinquiline) entra da sola nel budget.
     altreVoci: (mese: string) => vociCasaDelMese({ casa: casa?.[0], stanze: stanze ?? [], bollette: bollette ?? [], pagamenti: pagamentiCasa ?? [] }, mese,
       { uscita: idPredefinita('Casa'), entrata: idPredefinita('Altre entrate') }),
-  }), [categorie, movimenti, ricorrenti, turni, tasse, obiettivi, casa, stanze, bollette, pagamentiCasa])
+  }), [categorie, movimenti, ricorrenti, turni, giornate, tasse, obiettivi, casa, stanze, bollette, pagamentiCasa])
   return { dati, pronto: Boolean(categorie && movimenti && ricorrenti) }
 }
 

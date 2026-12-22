@@ -6,6 +6,7 @@ import { useCollezione, useImpostazioni } from '../../../dati/hooks'
 import { blobCSV, type TabellaExport } from '../../../export/csv'
 import { IconaAvanti, IconaIndietro } from '../../../interfaccia/icone'
 import { parametroMese } from '../../../interfaccia/navigazione'
+import { giorniMalattia, saltato, turniFatti } from '../malattia'
 import { calcolaRiepilogo } from '../riepilogo'
 import { minuti, TITOLI_TIPO_TURNO, tipoTurnoDa, type TipoTurno } from '../tipi'
 import { datiConSede, datiDa, perId, sedeEffettiva, titoloTurno } from '../supporto'
@@ -18,12 +19,14 @@ export function RiepilogoTurni({ anno, mese }: { anno: number; mese: number }) {
   const sedi = useCollezione('sedi')
   const assegnazioni = useCollezione('assegnazioni')
   const impostazioni = useImpostazioni()
+  const giornate = useCollezione('ferie')
+  const malattia = useMemo(() => giorniMalattia(giornate), [giornate])
   const mappaSedi = useMemo(() => perId(sedi), [sedi])
   const mappaModelli = useMemo(() => perId(modelli), [modelli])
   const sabatoFestivo = impostazioni?.sabatoFestivo
   const riepilogo = useMemo(
-    () => (impostazioni && turni ? calcolaRiepilogo(turni.map((t) => datiConSede(t, assegnazioni)), anno, mese, { sabatoFestivo }) : undefined),
-    [impostazioni, sabatoFestivo, turni, assegnazioni, anno, mese],
+    () => (impostazioni && turni ? calcolaRiepilogo(turniFatti(turni, malattia).map((t) => datiConSede(t, assegnazioni)), anno, mese, { sabatoFestivo }) : undefined),
+    [impostazioni, sabatoFestivo, turni, malattia, assegnazioni, anno, mese],
   )
 
   if (!riepilogo || !turni) return null
@@ -49,8 +52,8 @@ export function RiepilogoTurni({ anno, mese }: { anno: number; mese: number }) {
           { tipo: 'data', istante: t.inizio },
           { tipo: 'ora', istante: t.inizio },
           { tipo: 'ora', istante: t.fine },
-          { tipo: 'ore', minuti: minuti(datiDa(t)) },
-          { tipo: 'testo', valore: titoloTurno(t, mappaModelli) },
+          { tipo: 'ore', minuti: saltato(t, malattia) ? 0 : minuti(datiDa(t)) },
+          { tipo: 'testo', valore: `${titoloTurno(t, mappaModelli)}${saltato(t, malattia) ? ' (malattia)' : ''}` },
           { tipo: 'testo', valore: TITOLI_TIPO_TURNO[tipoTurnoDa(t.tipo)] },
           { tipo: 'testo', valore: sede?.nome ?? '' },
           { tipo: 'testo', valore: TITOLI_STATO[t.stato] },
@@ -123,6 +126,13 @@ export function RiepilogoTurni({ anno, mese }: { anno: number; mese: number }) {
               </div>
             ))}
           </div>
+        </section>
+      )}
+
+      {riepilogo.turniAmt > 0 && (
+        <section className="scheda">
+          <div className="secondario piccolo">Turni AMT, contati a parte</div>
+          <div className="numeri" style={{ fontSize: 22, fontWeight: 600 }}>{riepilogo.turniAmt === 1 ? '1 turno' : `${riepilogo.turniAmt} turni`} · {F.durata(riepilogo.minutiAmt)}</div>
         </section>
       )}
 

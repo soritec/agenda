@@ -9,6 +9,7 @@ import { CampoFileDiario, salvaFileDiario } from '../../specializzazione/viste/C
 import { intervallo } from '../orari'
 import { IconaAvanti, IconaSpunta } from '../../../interfaccia/icone'
 import { giornoDaChiudere, giorniDaCompilare, nascondiNotteDiIeri } from '../orariDaScrivere'
+import { giorniMalattia, turniFatti } from '../malattia'
 import { chiaveGiorno, giornoDaChiave, minutiDaOrario, oggi, perId, titoloTurno } from '../supporto'
 
 /** "Più tardi" vale finché l'app resta aperta: alla prossima apertura il banner ricompare. */
@@ -20,11 +21,12 @@ export function BannerOrari() {
   const modelli = useCollezione('modelliTurno')
   const diario = useCollezione('diarioTurni')
   const impostazioni = useImpostazioni()
+  const giornate = useCollezione('ferie')
   const [, aggiorna] = useState(0)
   const mappa = useMemo(() => perId(modelli), [modelli])
   const g0 = oggi()
-  const giorni = useMemo(() => giorniDaCompilare(turni ?? [], g0, impostazioni?.orariNonChiesti, (diario ?? []).map((d) => d.giorno)),
-    [turni, diario, impostazioni?.orariNonChiesti, chiaveGiorno(g0)]) // eslint-disable-line react-hooks/exhaustive-deps
+  const giorni = useMemo(() => giorniDaCompilare(turniFatti(turni ?? [], giorniMalattia(giornate)), g0, impostazioni?.orariNonChiesti, (diario ?? []).map((d) => d.giorno)),
+    [turni, giornate, diario, impostazioni?.orariNonChiesti, chiaveGiorno(g0)]) // eslint-disable-line react-hooks/exhaustive-deps
   const daFare = giorni.filter((d) => !rimandati.has(d.giorno) && !nascondiNotteDiIeri(d, Date.now()))
   const primo = daFare[0]
   if (!impostazioni || !diario || !primo) return null
@@ -39,10 +41,11 @@ export function FineTurnoOggi() {
   const modelli = useCollezione('modelliTurno')
   const diario = useCollezione('diarioTurni')
   const impostazioni = useImpostazioni()
+  const giornate = useCollezione('ferie')
   const [aperto, setAperto] = useState(false)
   const mappa = useMemo(() => perId(modelli), [modelli])
   if (!impostazioni || !diario) return null
-  const oggiDaChiudere = giornoDaChiudere(turni ?? [], Date.now(), impostazioni.orariNonChiesti, diario.map((d) => d.giorno))
+  const oggiDaChiudere = giornoDaChiudere(turniFatti(turni ?? [], giorniMalattia(giornate)), Date.now(), impostazioni.orariNonChiesti, diario.map((d) => d.giorno))
   if (!oggiDaChiudere) return null
   if (!aperto) {
     return (

@@ -1,7 +1,8 @@
 import { componenti, giornoDi, giornoSettimana, istante } from '../../nucleo/calendario'
 import type { Application, Assegnazione, Attivita, Candidata, Stanza, JournalClub, NotaGiorno, PianoStudio, SessionePiano, EsameOLezione, Evento, GiornataSpeciale, ModelloTurno, Sede, Tassa, Turno } from '../../dati/modello'
 import { vociDelMese, spostaMese, type DatiBudget } from '../budget/logica'
-import { chiaveGiorno, giornoDaChiave, sedeEffettiva, siglaTurno, titoloTurno } from '../turni/supporto'
+import { giorniMalattia, saltato } from '../turni/malattia'
+import { chiaveGiorno, classeColore, coloreDi, fasceDelGiorno, giornoDaChiave, sedeEffettiva, siglaTurno, titoloTurno, turniPerGiorno } from '../turni/supporto'
 import { tipoGiornataDa, tipoTurnoDa, TITOLI_GIORNATA } from '../turni/tipi'
 
 /**
@@ -42,6 +43,10 @@ export interface Impegno {
   link: string
   /** Turno senza orari messo tra le ore solo per vederlo: posizione indicativa, senza orario scritto. */
   orientativo?: boolean
+  /** Con due attività nello stesso giorno: mattina o pomeriggio. */
+  fascia?: 'M' | 'P'
+  /** Turno non fatto per malattia: mostrato sbarrato. */
+  saltato?: boolean
   /** Completato, pagato o passato: mostrato in trasparenza. */
   concluso?: boolean
   /** Per l'esportazione nel Calendario. */
@@ -97,7 +102,7 @@ const SEDE_RIUNIONI = '3° piano, settore A'
 
 /** Journal club del mercoledì e GOI del giovedì: saltati nei giorni di ferie o smonto (il journal club anche se si monta di notte). */
 function riunioniFisse(d: DatiAgenda, da: string, a: string, oggi: string, adesso: number): Impegno[] {
-  const assente = new Set((d.giornate ?? []).filter((g) => ['ferie', 'smontoNotte'].includes(tipoGiornataDa(g.tipo))).map((g) => g.giorno))
+  const assente = new Set((d.giornate ?? []).filter((g) => ['ferie', 'malattia', 'smontoNotte'].includes(tipoGiornataDa(g.tipo))).map((g) => g.giorno))
   const notti = new Set((d.turni ?? []).filter((t) => tipoTurnoDa(t.tipo) === 'guardiaNotturna').map((t) => chiaveGiorno(giornoDi(t.inizio))))
   const goi = new Set((d.turni ?? []).filter((t) => siglaTurno(t, d.modelli ?? new Map()).toUpperCase() === 'GOI').map((t) => chiaveGiorno(giornoDi(t.inizio))))
   const conJournal = new Set((d.journal ?? []).map((j) => j.giorno))
@@ -130,8 +135,9 @@ export function conPosizioneIndicativa(impegni: Impegno[]): Impegno[] {
     if (!comeTurno || i.minutoInizio !== undefined) return i
     const n = visti.get(i.giorno) ?? 0
     visti.set(i.giorno, n + 1)
+    const tardi = i.fascia ? i.fascia === 'P' : n > 0
     const presto = i.colore === 't-reparto' || i.colore === 't-salaOperatoria'
-    return { ...i, orientativo: true, minutoInizio: n > 0 ? 14 * 60 : presto ? 7 * 60 : 8 * 60, minutoFine: n > 0 ? 18 * 60 : 14 * 60 }
+    return { ...i, orientativo: true, minutoInizio: tardi ? 14 * 60 : presto ? 7 * 60 : 8 * 60, minutoFine: tardi ? 18 * 60 : 14 * 60 }
   })
 }
 
@@ -141,16 +147,18 @@ export function impegniTra(d: DatiAgenda, da: string, a: string, adesso = Date.n
   const oggi = chiaveGiorno(giornoDi(adesso))
   const out: Impegno[] = []
 
-  for (const t of d.turni ?? []) {
+  const malattia = giorniMalattia(d.giornate)
+  const turniGiorno = turniPerGiorno((d.turni ?? []).filter((t) => dentro(chiaveGiorno(giornoDi(t.inizio)))))
+  const fasce = fasceDelGiorno(turniGiorno)
+  for (const t of [...turniGiorno.values()].flat()) {
     const giorno = chiaveGiorno(giornoDi(t.inizio))
-    if (!dentro(giorno)) continue
     const modelli = d.modelli ?? new Map()
     const sede = d.sedi?.get(sedeEffettiva(t, d.assegnazioni) ?? '')
     out.push({
       chiave: `turno:${t.id}`, fonte: 'turno', id: t.id, giorno, titolo: titoloTurno(t, modelli), sigla: siglaTurno(t, modelli),
       dettaglio: [sede?.nome, t.note].filter(Boolean).join(' · ') || undefined,
       minutoInizio: t.tuttoIlGiorno ? undefined : minutoDi(t.inizio), minutoFine: t.tuttoIlGiorno ? undefined : minutoDi(t.fine),
-      colore: `t-${tipoTurnoDa(t.tipo)}`, link: `#/turni/${t.id}`, concluso: t.fine < adesso, modificatoIl: t.modificatoIl,
+      colore: classeColore(t.tipo, coloreDi(t, modelli)), fascia: fasce.get(t.id), saltato: saltato(t, malattia) || undefined, link: `#/turni/${t.id}`, concluso: t.fine < adesso, modificatoIl: t.modificatoIl,
     })
   }
   for (const g of d.giornate ?? []) {
@@ -294,7 +302,8 @@ export function impegniTra(d: DatiAgenda, da: string, a: string, adesso = Date.n
   return out.sort((x, y) => x.giorno.localeCompare(y.giorno)
     || (x.minutoInizio ?? -1) - (y.minutoInizio ?? -1)
     || FONTI.indexOf(x.fonte) - FONTI.indexOf(y.fonte)
-    || x.titolo.localeCompare(y.titolo))
+    // I turni sono già nell'ordine scelto nella giornata.
+    || (x.fonte === 'turno' ? 0 : x.titolo.localeCompare(y.titolo)))
 }
 
 export function perGiorno(impegni: Impegno[]): Map<string, Impegno[]> {

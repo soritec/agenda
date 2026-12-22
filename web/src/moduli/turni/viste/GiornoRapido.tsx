@@ -1,20 +1,20 @@
 import { useMemo, useState } from 'react'
 import { aggiungiGiorni, istante } from '../../../nucleo/calendario'
 import * as F from '../../../nucleo/formati'
-import { elimina, ripristina, salva } from '../../../dati/archivio'
+import { salva } from '../../../dati/archivio'
 import { useCollezione } from '../../../dati/hooks'
 import type { ModelloTurno } from '../../../dati/modello'
 import { Avviso, Foglio, mostraAvviso } from '../../../interfaccia/componenti'
 import { IconaAvanti, IconaIndietro } from '../../../interfaccia/icone'
 import { avvisi } from '../controlli'
-import { aggiungiSmonti, eliminaTurno } from '../smonto'
+import { aggiungiSmonti, eliminaTurno, segnaGiornate, togliGiornata } from '../smonto'
 import { intervallo, intervalloTuttoIlGiorno } from '../orari'
 import { TIPI_GIORNATA, TIPI_TURNO, TITOLI_GIORNATA, TITOLI_TIPO_TURNO, tipoGiornataDa, tipoTurnoDa, type TipoGiornata, type TipoTurno } from '../tipi'
-import { chiaveGiorno, classeSigla, datiDa, giornoDaChiave, orarioDaMinuti, perId, siglaTurno, titoloTurno, turniPerGiorno } from '../supporto'
+import { chiaveGiorno, classeSigla, coloreDi, datiDa, giornoDaChiave, orarioDaMinuti, perId, siglaTurno, testoColleghi, titoloTurno, turniPerGiorno } from '../supporto'
 
 /** Ordine dei gruppi di turni tipo nel pannello: prima i più usati. */
-const ORDINE_GRUPPI: TipoTurno[] = ['guardiaDiurna', 'guardiaNotturna', 'reparto', 'ambulatorio', 'ecografia', 'salaOperatoria',
-  ...TIPI_TURNO.filter((t) => !['guardiaDiurna', 'guardiaNotturna', 'reparto', 'ambulatorio', 'ecografia', 'salaOperatoria'].includes(t))]
+const ORDINE_GRUPPI: TipoTurno[] = ['amt', 'guardiaDiurna', 'guardiaNotturna', 'reparto', 'ambulatorio', 'ecografia', 'salaOperatoria',
+  ...TIPI_TURNO.filter((t) => !['amt', 'guardiaDiurna', 'guardiaNotturna', 'reparto', 'ambulatorio', 'ecografia', 'salaOperatoria'].includes(t))]
 
 /**
  * Pannello di un giorno: si aggiunge un turno con un tocco sul turno tipo, si segnano le giornate
@@ -30,6 +30,7 @@ export function GiornoRapido({ giorno, onCambia, onChiudi }: { giorno: string | 
   const mappaModelli = useMemo(() => perId(modelli), [modelli])
   const delGiorno = useMemo(() => (giorno ? turniPerGiorno(turni ?? []).get(giorno) ?? [] : []), [turni, giorno])
   const giornata = (giornate ?? []).find((x) => x.giorno === giorno)
+  const malato = tipoGiornataDa(giornata?.tipo ?? 'riposo') === 'malattia'
   const gruppi = useMemo(() => {
     const testo = filtro.trim().toLowerCase()
     const elenco = [...(modelli ?? [])]
@@ -58,11 +59,12 @@ export function GiornoRapido({ giorno, onCambia, onChiudi }: { giorno: string | 
   async function cambiaGiornata(tipo: TipoGiornata) {
     if (!giorno) return
     if (giornata && tipoGiornataDa(giornata.tipo) === tipo) {
-      await elimina('ferie', giornata.id)
-      mostraAvviso(`Tolto: ${TITOLI_GIORNATA[tipo]}`, () => void ripristina('ferie', giornata.id))
+      const annulla = await togliGiornata(giornata)
+      mostraAvviso(`Tolto: ${TITOLI_GIORNATA[tipo]}`, () => void annulla())
       return
     }
-    await salva('ferie', giornata ? { ...giornata, tipo } : { giorno, tipo })
+    const annulla = await segnaGiornate([giorno], tipo)
+    if (giornata || tipo === 'malattia') mostraAvviso(`Segnato: ${TITOLI_GIORNATA[tipo]}`, () => void annulla())
   }
 
   const sposta = (n: number) => onCambia(chiaveGiorno(aggiungiGiorni(g, n)))
@@ -91,10 +93,11 @@ export function GiornoRapido({ giorno, onCambia, onChiudi }: { giorno: string | 
               return (
                 <div key={t.id} className="riga" style={{ cursor: 'default' }}>
                   <a href={`#/turni/${t.id}`} style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 10, color: 'var(--testo)' }}>
-                    <span className={classeSigla(t.tipo)}>{siglaTurno(t, mappaModelli)}</span>
+                    <span className={`${classeSigla(t.tipo, coloreDi(t, mappaModelli))}${malato ? ' saltato' : ''}`}>{siglaTurno(t, mappaModelli)}</span>
                     <span className="crescente">
                       <span style={{ fontWeight: 500 }}>{nome}</span>
-                      <span className="secondario piccolo numeri">{t.tuttoIlGiorno ? 'Tutto il giorno' : `${F.ora(t.inizio)} – ${F.ora(t.fine)}`}</span>
+                      <span className="secondario piccolo numeri">{malato ? 'Non fatto per malattia' : t.tuttoIlGiorno ? 'Tutto il giorno' : `${F.ora(t.inizio)} – ${F.ora(t.fine)}`}</span>
+                      {testoColleghi(t) && <span className="secondario piccolo" style={{ whiteSpace: 'pre-line' }}>{testoColleghi(t)}</span>}
                     </span>
                   </a>
                   <button type="button" className="elimina-riga" aria-label={`Elimina ${nome}`}
@@ -132,7 +135,7 @@ export function GiornoRapido({ giorno, onCambia, onChiudi }: { giorno: string | 
             <div className="scelte-rapide">
               {voci.map((m) => (
                 <button key={m.id} type="button" className="scelta-rapida" onClick={() => void aggiungi(m)}>
-                  <span className={classeSigla(m.tipo)} style={{ minWidth: 34 }}>{m.sigla}</span>
+                  <span className={classeSigla(m.tipo, m.colore)} style={{ minWidth: 34 }}>{m.sigla}</span>
                   <span className="nome">
                     {m.nome}
                     {!m.tuttoIlGiorno && <span className="orario numeri" style={{ display: 'block' }}>{orarioDaMinuti(m.minutoInizio)} – {orarioDaMinuti(m.minutoFine)}</span>}

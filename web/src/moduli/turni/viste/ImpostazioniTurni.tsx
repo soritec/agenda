@@ -6,11 +6,12 @@ import { linkGoogleMaps } from '../../../nucleo/viaggio'
 import { Campo, Foglio, mostraAvviso } from '../../../interfaccia/componenti'
 import { IconaAvanti } from '../../../interfaccia/icone'
 import { TIPI_TURNO, TITOLI_TIPO_TURNO, tipoTurnoDa } from '../tipi'
+import { COLORI_AMT, coloreAmtDa, coloreLibero, NOMI_COLORI_AMT } from '../amt'
 import { classeSigla, minutiDaOrario, orarioDaMinuti, perId } from '../supporto'
 import { infoMancanti, vociMancanti } from '../catalogoScuola'
 import { conOrariFissi } from '../senzaOrari'
 
-type Modifica = { tipo: 'modello'; record?: ModelloTurno } | { tipo: 'sede'; record?: Sede }
+type Modifica = { tipo: 'modello'; record?: ModelloTurno; amt?: boolean } | { tipo: 'sede'; record?: Sede }
 
 function Sezione({ titolo, onAggiungi, children }: { titolo: string; onAggiungi?: () => void; children: ReactNode }) {
   return (
@@ -31,14 +32,16 @@ export function ImpostazioniTurni() {
   const [modifica, setModifica] = useState<Modifica>()
   const [casa, setCasa] = useState<string>()
   const mappaSedi = perId(sedi)
-  const elencoModelli = [...(modelli ?? [])].sort((a, b) => a.ordine - b.ordine || a.nome.localeCompare(b.nome))
+  const tutti = [...(modelli ?? [])].sort((a, b) => a.ordine - b.ordine || a.nome.localeCompare(b.nome))
+  const elencoAmt = tutti.filter((m) => tipoTurnoDa(m.tipo) === 'amt')
+  const elencoModelli = tutti.filter((m) => tipoTurnoDa(m.tipo) !== 'amt')
   const [consultorio, setConsultorio] = useState<string>()
-  const mancanti = modelli ? vociMancanti(modelli) : []
-  const daCompletare = modelli ? infoMancanti(modelli) : []
+  const mancanti = modelli ? vociMancanti(elencoModelli) : []
+  const daCompletare = modelli ? infoMancanti(elencoModelli) : []
   const senzaInfo = elencoModelli.filter((m) => !m.info && !daCompletare.some((x) => x.id === m.id))
 
   async function caricaSigleScuola() {
-    const base = elencoModelli.length
+    const base = tutti.length
     const nuovi = await salvaTanti('modelliTurno', mancanti.map((v, i) => ({
       nome: v.nome, sigla: v.sigla, tipo: v.tipo, ordine: base + i,
       minutoInizio: v.orari[0], minutoFine: v.orari[1], tuttoIlGiorno: !conOrariFissi(v.tipo) || undefined, info: v.info,
@@ -50,6 +53,26 @@ export function ImpostazioniTurni() {
     if (impostazioni && casa === undefined) setCasa(impostazioni.indirizzoCasa ?? '')
   }, [impostazioni, casa])
 
+  const rigaModello = (m: ModelloTurno) => (
+      <div key={m.id} className="riga" style={{ cursor: 'default' }}>
+        <button type="button" onClick={() => setModifica({ tipo: 'modello', record: m })}
+          style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 12, background: 'none', border: 'none', padding: 0, textAlign: 'left', cursor: 'pointer', color: 'inherit' }}>
+          <span className={classeSigla(m.tipo, m.colore)}>{m.sigla}</span>
+          <span className="crescente">
+            <span style={{ fontWeight: 500 }}>{m.nome}</span>
+            <span className="secondario piccolo numeri">
+              {m.tuttoIlGiorno ? 'Tutto il giorno' : `${orarioDaMinuti(m.minutoInizio)} – ${orarioDaMinuti(m.minutoFine)}`}{TITOLI_TIPO_TURNO[tipoTurnoDa(m.tipo)] && m.tipo !== 'amt' ? ` · ${TITOLI_TIPO_TURNO[tipoTurnoDa(m.tipo)]}` : ''}
+              {m.sedeId && mappaSedi.get(m.sedeId) ? ` · ${mappaSedi.get(m.sedeId)!.nome}` : ''}
+            </span>
+            {m.info && <span className="secondario piccolo info-modello">{m.info}</span>}
+          </span>
+          <IconaAvanti dimensione={14} />
+        </button>
+        <button type="button" className="elimina-riga" aria-label={`Elimina ${m.nome}`}
+          onClick={() => void elimina('modelliTurno', m.id).then(() => mostraAvviso(`Eliminato: ${m.nome}`, () => void ripristina('modelliTurno', m.id)))}>×</button>
+      </div>
+  )
+
   return (
     <div className="schermata" style={{ maxWidth: 720 }}>
       <header>
@@ -57,28 +80,21 @@ export function ImpostazioniTurni() {
         <h1 className="titolo-grande">Turni tipo e sedi</h1>
       </header>
 
-      <Sezione titolo="Turni tipo">
+      <Sezione titolo="Turni AMT (casa di comunità)">
+        <div className="lista">
+          {elencoAmt.length === 0 && <div className="vuoto">Crea un turno tipo per ogni sede in cui lavori: nome, sigla e colore.</div>}
+          {elencoAmt.map(rigaModello)}
+        </div>
+        <div className="riga-azioni">
+          <button type="button" className="pulsante primario" onClick={() => setModifica({ tipo: 'modello', amt: true })}>+ Nuovo turno AMT</button>
+        </div>
+        <span className="secondario piccolo">Nel calendario hanno un bordo colorato. Le ore si contano a parte da quelle della specializzazione.</span>
+      </Sezione>
+
+      <Sezione titolo="Turni tipo della specializzazione">
         <div className="lista">
           {elencoModelli.length === 0 && <div className="vuoto">Nessun turno tipo. Aggiungine uno, per esempio "Notte 20–08".</div>}
-          {elencoModelli.map((m) => (
-            <div key={m.id} className="riga" style={{ cursor: 'default' }}>
-              <button type="button" onClick={() => setModifica({ tipo: 'modello', record: m })}
-                style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 12, background: 'none', border: 'none', padding: 0, textAlign: 'left', cursor: 'pointer', color: 'inherit' }}>
-                <span className={classeSigla(m.tipo)}>{m.sigla}</span>
-                <span className="crescente">
-                  <span style={{ fontWeight: 500 }}>{m.nome}</span>
-                  <span className="secondario piccolo numeri">
-                    {m.tuttoIlGiorno ? 'Tutto il giorno' : `${orarioDaMinuti(m.minutoInizio)} – ${orarioDaMinuti(m.minutoFine)}`}{TITOLI_TIPO_TURNO[tipoTurnoDa(m.tipo)] ? ` · ${TITOLI_TIPO_TURNO[tipoTurnoDa(m.tipo)]}` : ''}
-                    {m.sedeId && mappaSedi.get(m.sedeId) ? ` · ${mappaSedi.get(m.sedeId)!.nome}` : ''}
-                  </span>
-                  {m.info && <span className="secondario piccolo info-modello">{m.info}</span>}
-                </span>
-                <IconaAvanti dimensione={14} />
-              </button>
-              <button type="button" className="elimina-riga" aria-label={`Elimina ${m.nome}`}
-                onClick={() => void elimina('modelliTurno', m.id).then(() => mostraAvviso(`Eliminato: ${m.nome}`, () => void ripristina('modelliTurno', m.id)))}>×</button>
-            </div>
-          ))}
+          {elencoModelli.map(rigaModello)}
         </div>
         <div className="riga-azioni">
           <button type="button" className="pulsante primario" onClick={() => setModifica({ tipo: 'modello' })}>+ Nuovo turno tipo</button>
@@ -147,7 +163,7 @@ export function ImpostazioniTurni() {
       )}
 
       {modifica?.tipo === 'modello' && (
-        <FormModello record={modifica.record} sedi={sedi ?? []} ordine={elencoModelli.length} onChiudi={() => setModifica(undefined)} />
+        <FormModello record={modifica.record} sedi={sedi ?? []} ordine={tutti.length} amt={modifica.amt} coloriUsati={elencoAmt.map((m) => m.colore)} onChiudi={() => setModifica(undefined)} />
       )}
       {modifica?.tipo === 'sede' && (
         <FormSede record={modifica.record} indirizzoCasa={impostazioni?.indirizzoCasa} onChiudi={() => setModifica(undefined)} />
@@ -160,37 +176,52 @@ function PulsanteElimina({ onElimina }: { onElimina: () => void }) {
   return <button type="button" className="pulsante pericolo" onClick={onElimina}>Elimina</button>
 }
 
-function FormModello({ record, sedi, ordine, onChiudi }: { record?: ModelloTurno; sedi: Sede[]; ordine: number; onChiudi: () => void }) {
+function FormModello({ record, sedi, ordine, amt, coloriUsati, onChiudi }: { record?: ModelloTurno; sedi: Sede[]; ordine: number; amt?: boolean; coloriUsati: (string | undefined)[]; onChiudi: () => void }) {
   const [b, setB] = useState({
-    nome: record?.nome ?? '', sigla: record?.sigla ?? '', tipo: tipoTurnoDa(record?.tipo ?? 'reparto'),
+    nome: record?.nome ?? '', sigla: record?.sigla ?? '', tipo: tipoTurnoDa(record?.tipo ?? (amt ? 'amt' : 'reparto')),
+    colore: record ? coloreAmtDa(record.colore) : coloreLibero(coloriUsati),
     inizio: orarioDaMinuti(record?.minutoInizio ?? 8 * 60), fine: orarioDaMinuti(record?.minutoFine ?? 16 * 60),
     sedeId: record?.sedeId ?? '', tuttoIlGiorno: Boolean(record?.tuttoIlGiorno), info: record?.info ?? '',
   })
+  const eAmt = b.tipo === 'amt'
   const mi = minutiDaOrario(b.inizio), mf = minutiDaOrario(b.fine)
   const valido = b.nome.trim() !== '' && mi !== undefined && mf !== undefined
 
   async function conferma() {
     if (!valido || mi === undefined || mf === undefined) return
     await salva('modelliTurno', {
-      ...record, nome: b.nome.trim(), sigla: (b.sigla.trim() || b.nome.trim().charAt(0).toUpperCase()).slice(0, 6),
-      tipo: b.tipo, minutoInizio: mi, minutoFine: mf, tuttoIlGiorno: b.tuttoIlGiorno || undefined, sedeId: b.sedeId || undefined, ordine: record?.ordine ?? ordine, info: b.info.trim() || undefined,
+      ...record, nome: b.nome.trim(), sigla: (b.sigla.trim() || (eAmt ? 'AMT' : b.nome.trim().charAt(0).toUpperCase())).slice(0, 6),
+      tipo: b.tipo, minutoInizio: mi, minutoFine: mf, tuttoIlGiorno: b.tuttoIlGiorno || undefined, sedeId: b.sedeId || undefined, ordine: record?.ordine ?? ordine, colore: b.tipo === 'amt' ? b.colore : undefined, info: b.info.trim() || undefined,
     })
     onChiudi()
   }
 
   return (
-    <Foglio aperto titolo={record ? 'Turno tipo' : 'Nuovo turno tipo'} onChiudi={onChiudi}
+    <Foglio aperto titolo={eAmt ? (record ? 'Turno AMT' : 'Nuovo turno AMT') : record ? 'Turno tipo' : 'Nuovo turno tipo'} onChiudi={onChiudi}
       azione={<button type="button" className="link" style={{ fontSize: 17, fontWeight: 600 }} disabled={!valido} onClick={conferma}>Salva</button>}>
       <div className="modulo">
         <div className="campi-affiancati">
-          <Campo etichetta="Nome"><input value={b.nome} placeholder="es. Notte" onChange={(e) => setB({ ...b, nome: e.target.value })} /></Campo>
-          <Campo etichetta="Sigla (fino a 6 caratteri)"><input value={b.sigla} maxLength={6} placeholder="N" onChange={(e) => setB({ ...b, sigla: e.target.value })} /></Campo>
+          <Campo etichetta="Nome"><input value={b.nome} placeholder={eAmt ? 'es. AMT e il nome della sede' : 'es. Notte'} onChange={(e) => setB({ ...b, nome: e.target.value })} /></Campo>
+          <Campo etichetta="Sigla (fino a 6 caratteri)"><input value={b.sigla} maxLength={6} placeholder={eAmt ? 'AMT' : 'N'} onChange={(e) => setB({ ...b, sigla: e.target.value })} /></Campo>
         </div>
+        {eAmt ? (
+          <div className="campo">
+            <span>Colore</span>
+            <div className="colori-amt" role="group" aria-label="Colore">
+              {NOMI_COLORI_AMT.map((c) => (
+                <button key={c} type="button" aria-pressed={b.colore === c} onClick={() => setB({ ...b, colore: c })}>
+                  <span className={classeSigla('amt', c)}>{b.sigla || 'AMT'}</span><span className="piccolo">{COLORI_AMT[c].nome}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
         <Campo etichetta="Tipo">
           <select value={b.tipo} onChange={(e) => setB({ ...b, tipo: tipoTurnoDa(e.target.value) })}>
-            {TIPI_TURNO.map((t) => <option key={t} value={t}>{TITOLI_TIPO_TURNO[t]}</option>)}
+            {TIPI_TURNO.filter((t) => t !== 'amt').map((t) => <option key={t} value={t}>{TITOLI_TIPO_TURNO[t]}</option>)}
           </select>
         </Campo>
+        )}
         <label className="interruttore" style={{ borderBottom: 'none', padding: '2px 0' }}>
           <span>Tutto il giorno (senza orari)</span>
           <input type="checkbox" checked={b.tuttoIlGiorno} onChange={(e) => setB({ ...b, tuttoIlGiorno: e.target.checked })} />

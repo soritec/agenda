@@ -8,11 +8,13 @@ import type { Turno } from '../../../dati/modello'
 import { Avviso, Campo, mostraAvviso, NotaPrivacy } from '../../../interfaccia/componenti'
 import { parametroMese, vai } from '../../../interfaccia/navigazione'
 import { avvisi as calcolaAvvisi } from '../controlli'
+import { giorniMalattia, saltato } from '../malattia'
+import { CampoNomi } from './CampoNomi'
 import { DoveComeQuando } from '../../specializzazione/viste/Indicazioni'
 import { intervallo, intervalloTuttoIlGiorno } from '../orari'
 import { minuti, STATI_TURNO, TIPI_TURNO, TITOLI_TIPO_TURNO, tipoTurnoDa } from '../tipi'
 import {
-  centesimiDaTesto, chiaveGiorno, datiDa, giornoDaChiave, minutiDaOrario, minutiDaOreScritte, oreScritteDaMinuti, orarioDaMinuti, perId,
+  centesimiDaTesto, chiaveGiorno, datiDa, elencoNomi, giornoDaChiave, nomiUsati, minutiDaOrario, minutiDaOreScritte, oreScritteDaMinuti, orarioDaMinuti, perId,
   sedeEffettiva, testoDaCentesimi, titoloTurno,
 } from '../supporto'
 
@@ -29,6 +31,8 @@ interface Bozza {
   ore: string
   compenso: string
   note: string
+  strutturato: string
+  specializzandi: string
 }
 
 function bozzaDa(t: Turno): Bozza {
@@ -40,6 +44,7 @@ function bozzaDa(t: Turno): Bozza {
     tuttoIlGiorno: Boolean(t.tuttoIlGiorno),
     tipo: t.tipo, stato: t.stato, sedeId: t.sedeId ?? '',
     ore: oreScritteDaMinuti(t.minutiManuali), compenso: testoDaCentesimi(t.compensoCent), note: t.note ?? '',
+    strutturato: t.strutturato ?? '', specializzandi: t.specializzandi ?? '',
   }
 }
 
@@ -48,6 +53,7 @@ export function DettaglioTurno({ id }: { id: string }) {
   const modelli = useCollezione('modelliTurno')
   const sedi = useCollezione('sedi')
   const assegnazioni = useCollezione('assegnazioni')
+  const giornate = useCollezione('ferie')
   const turno = turni?.find((t) => t.id === id)
   const [bozza, setBozza] = useState<Bozza>()
 
@@ -56,6 +62,8 @@ export function DettaglioTurno({ id }: { id: string }) {
   }, [turno, bozza])
 
   const mappaModelli = useMemo(() => perId(modelli), [modelli])
+  const nomiStrutturati = useMemo(() => nomiUsati(turni ?? [], 'strutturato'), [turni])
+  const nomiSpecializzandi = useMemo(() => nomiUsati(turni ?? [], 'specializzandi'), [turni])
 
   // Valori interpretati dalla bozza; `null` = scritto male.
   const giorno = bozza ? giornoDaChiave(bozza.giorno) : undefined
@@ -107,6 +115,7 @@ export function DettaglioTurno({ id }: { id: string }) {
       ...turno, ...orari, tuttoIlGiorno: bozza.tuttoIlGiorno || undefined, tipo: bozza.tipo, stato: bozza.stato,
       sedeId: bozza.sedeId || undefined,
       minutiManuali: minutiManuali ?? undefined, compensoCent: compensoCent ?? undefined, note: bozza.note.trim() || undefined,
+      strutturato: bozza.strutturato.trim() || undefined, specializzandi: elencoNomi(bozza.specializzandi).join(', ') || undefined,
     })
     await aggiungiSmonti([salvato])
     vai(indietro)
@@ -129,6 +138,7 @@ export function DettaglioTurno({ id }: { id: string }) {
         <h1 className="titolo-grande">{titoloTurno(turno, mappaModelli)}</h1>
         <div className="secondario">{F.dataEstesa(turno.inizio)}</div>
       </header>
+      {saltato(turno, giorniMalattia(giornate)) && <Avviso>Questo giorno è segnato come malattia: il turno resta visibile, ma non conta nelle ore.</Avviso>}
       {modello && (
         <DoveComeQuando testo={modello.info ?? ''} spiegazione={`Vale per tutti i turni ${modello.sigla}.`}
           onSalva={(info) => salva('modelliTurno', { ...modello, info: info || undefined })} />
@@ -161,7 +171,7 @@ export function DettaglioTurno({ id }: { id: string }) {
           <Campo etichetta="Sede">
             <select value={bozza.sedeId} onChange={(e) => aggiorna({ sedeId: e.target.value })}>
               <option value="">{(() => {
-                const auto = (sedi ?? []).find((s) => s.id === sedeEffettiva({ inizio: turno.inizio }, assegnazioni))
+                const auto = (sedi ?? []).find((s) => s.id === sedeEffettiva({ inizio: turno.inizio, tipo: bozza.tipo }, assegnazioni))
                 return auto ? `Automatica: ${auto.nome}` : '—'
               })()}</option>
               {(sedi ?? []).map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}
@@ -178,6 +188,12 @@ export function DettaglioTurno({ id }: { id: string }) {
         </div>
         {minutiManuali === null && <Avviso>Scrivi le ore come 7,5 oppure 7:30.</Avviso>}
         {compensoCent === null && <Avviso>Scrivi il compenso come 120 oppure 120,50.</Avviso>}
+        {bozza.tipo !== 'amt' && (
+          <div className="campi-affiancati">
+            <CampoNomi etichetta="Strutturato" valore={bozza.strutturato} proposte={nomiStrutturati} onCambia={(strutturato) => aggiorna({ strutturato })} />
+            <CampoNomi etichetta="Specializzando/i" piu valore={bozza.specializzandi} proposte={nomiSpecializzandi} onCambia={(specializzandi) => aggiorna({ specializzandi })} />
+          </div>
+        )}
         <Campo etichetta="Note">
           <textarea value={bozza.note} onChange={(e) => aggiorna({ note: e.target.value })} />
         </Campo>

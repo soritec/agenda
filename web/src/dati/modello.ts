@@ -33,6 +33,8 @@ export interface ModelloTurno extends Base {
   tuttoIlGiorno?: boolean
   sedeId?: string
   ordine: number
+  /** Colore dei turni AMT (vedi `turni/amt.ts`). */
+  colore?: string
   /** Informazioni utili: dove e quando presentarsi (es. "piano -1, blocco F, alle 7:45"). */
   info?: string
 }
@@ -51,6 +53,12 @@ export interface Turno extends Base {
   /** Compenso inserito a mano, in centesimi. L'app non lo calcola mai. */
   compensoCent?: number
   note?: string
+  /** Con chi si lavora in questo turno, scritto a mano o ricavato dal file dei turni. */
+  strutturato?: string
+  /** Uno o più nomi separati da virgola. */
+  specializzandi?: string
+  /** Turno senza orari: posizione nella giornata scelta trascinandolo (vedi `turni/ordineGiorno.ts`). */
+  ordine?: number
   origine: 'manuale' | 'importato'
   importazioneId?: string
 }
@@ -62,7 +70,7 @@ export interface PeriodoRotazione extends Base {
   area: AreaRotazione
 }
 
-/** Giornata senza turno: ferie, riposo, congresso, smonto notte (archivio "ferie" per compatibilità). */
+/** Giornata senza turno: ferie, riposo, malattia, congresso, smonto notte (archivio "ferie" per compatibilità). */
 export interface GiornataSpeciale extends Base {
   /** "2026-10-21" */
   giorno: string

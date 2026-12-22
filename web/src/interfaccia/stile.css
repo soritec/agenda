@@ -1337,3 +1337,32 @@ body.trascinando, body.trascinando * { cursor: grabbing !important; -webkit-user
 @media (max-width: 700px) { .postit-ridotti { right: 12px; bottom: calc(116px + env(safe-area-inset-bottom)); } }
 
 .fine-turno { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 14px; border: none; border-radius: 12px; background: var(--accento-tenue); color: var(--accento); font-family: inherit; font-size: 15px; font-weight: 500; text-align: left; cursor: pointer; }
+
+/* Turni AMT (casa di comunità): colore scelto nel turno tipo, con il bordo a sinistra che li distingue dalla specializzazione */
+.sigla.t-amt { border-left: 3px solid var(--amt-bordo); }
+.sigla.amt-corallo { background: #FAECE7; color: #712B13; --amt-bordo: #D85A30; }
+.sigla.amt-rosa { background: #FBEAF0; color: #72243E; --amt-bordo: #D4537E; }
+.sigla.amt-viola { background: #EEEDFE; color: #3C3489; --amt-bordo: #7F77DD; }
+.sigla.amt-ambra { background: #FAEEDA; color: #633806; --amt-bordo: #E09A2B; }
+.sigla.amt-verde { background: #EAF3DE; color: #27500A; --amt-bordo: #639922; }
+.sigla.amt-blu { background: #E6F1FB; color: #0C447C; --amt-bordo: #378ADD; }
+@media (prefers-color-scheme: dark) {
+  .sigla.amt-corallo { background: #4A2A1F; color: #F7CBBB; }
+  .sigla.amt-rosa { background: #4A2433; color: #F7CADA; }
+  .sigla.amt-viola { background: #302C57; color: #D6D3FA; }
+  .sigla.amt-ambra { background: #4A3613; color: #F7DBA6; }
+  .sigla.amt-verde { background: #2A3D16; color: #CBE3AC; }
+  .sigla.amt-blu { background: #17344F; color: #BBDAF7; }
+}
+.colori-amt { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.colori-amt button { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--linea); background: var(--superficie); color: var(--testo); cursor: pointer; }
+.colori-amt button[aria-pressed='true'] { border: 2px solid var(--primario); padding: 5px 9px; }
+/* Turno saltato per malattia */
+.sigla.saltato { text-decoration: line-through; opacity: 0.5; }
+.sigla.saltato:hover { opacity: 1; }
+.cella.g-malattia { background: #F5E4E4; } .etichetta-giornata.g-malattia { color: #8A3A3A; } .pallino-giornata.g-malattia { background: #E3B5B5; } .voce.g-malattia { background: #F5E4E4; color: #7A3030; }
+@media (prefers-color-scheme: dark) { .cella.g-malattia { background: #402A2A; } .etichetta-giornata.g-malattia { color: #F0C4C4; } .voce.g-malattia { background: #402A2A; color: #F0C4C4; } }
+@media print { .cella.g-malattia { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+/* Nomi dei colleghi già usati */
+.nomi-proposti { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+@media (max-width: 640px) { .cella .etichetta-giornata.g-malattia { padding: 1px 0; letter-spacing: -0.02em; } }

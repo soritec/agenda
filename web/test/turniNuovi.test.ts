@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'vitest'
+import { annoAccademico, ferieUsate, nomeAnnoAccademico } from '../src/moduli/turni/ferie'
+import { giorniMalattia, turniFatti } from '../src/moduli/turni/malattia'
+import { scambiaNelGiorno } from '../src/moduli/turni/ordineGiorno'
+import { intervallo, intervalloTuttoIlGiorno } from '../src/moduli/turni/orari'
+import { calcolaRiepilogo } from '../src/moduli/turni/riepilogo'
+import { smontiDaCreare } from '../src/moduli/turni/smonto'
+import { classeSigla, datiDa, elencoNomi, fasceDelGiorno, nomiUsati, sedeEffettiva, testoAlPassaggio, turniPerGiorno } from '../src/moduli/turni/supporto'
+import { conPosizioneIndicativa, impegniTra } from '../src/moduli/agenda/impegni'
+import { vociDelMese } from '../src/moduli/budget/logica'
+import type { Turno } from '../src/dati/modello'
+
+const g = (giorno: number) => ({ anno: 2026, mese: 12, giorno })
+const base = { stato: 'pianificato', origine: 'manuale', creatoIl: 0, modificatoIl: 0 } as const
+const intero = (id: string, giorno: number, extra: Partial<Turno> = {}): Turno => ({ ...base, id, tipo: 'ambulatorio', tuttoIlGiorno: true, ...intervalloTuttoIlGiorno(g(giorno)), ...extra })
+const conOra = (id: string, giorno: number, da: number, a: number, extra: Partial<Turno> = {}): Turno => ({ ...base, id, tipo: 'ambulatorio', ...intervallo(g(giorno), da * 60, a * 60), ...extra })
+
+describe('ferie per anno accademico', () => {
+  it('va da novembre a ottobre e non si azzera a gennaio', () => {
+    expect([annoAccademico('2026-10-31'), annoAccademico('2026-11-01'), annoAccademico('2027-01-04'), annoAccademico('2027-10-31')]).toEqual([2025, 2026, 2026, 2026])
+    expect(nomeAnnoAccademico(2026)).toBe('2026/27')
+    const f = ['2026-10-30', '2026-12-22', '2027-01-04', '2027-11-02'].map((giorno) => ({ giorno, tipo: 'ferie' }))
+    expect([ferieUsate(f, 2025), ferieUsate(f, 2026), ferieUsate(f, 2027)]).toEqual([1, 2, 1])
+    expect(ferieUsate([{ giorno: '2026-12-22', tipo: 'malattia' }], 2026)).toBe(0)
+  })
+})
+
+describe('turni AMT', () => {
+  const turni = [conOra('a', 10, 8, 14), conOra('b', 12, 14, 20, { tipo: 'amt', compensoCent: 24000 })]
+  it('si contano a parte', () => {
+    const r = calcolaRiepilogo(turni.map(datiDa), 2026, 12)
+    expect([r.numeroTurni, r.minutiTotali, r.turniAmt, r.minutiAmt, r.compensoCent, r.turniFestivi]).toEqual([1, 360, 1, 360, 24000, 0])
+  })
+  it('hanno il loro colore e non prendono la sede dell’ospedale', () => {
+    expect(classeSigla('amt', 'rosa')).toBe('sigla t-amt amt-rosa')
+    expect(classeSigla('reparto', 'rosa')).toBe('sigla t-reparto')
+    const a = [{ ...base, id: 'x', meseInizio: '2026-11', mesi: 12, sedeId: 'osp' }]
+    expect([sedeEffettiva(turni[0]!, a), sedeEffettiva(turni[1]!, a)]).toEqual(['osp', undefined])
+  })
+  it('entrano nel budget come da incassare finché non sono pagati', () => {
+    const v = vociDelMese({ categorie: [], movimenti: [], ricorrenti: [], turni }, '2026-12')
+    expect(v.map((x) => [x.titolo, x.importoCent, x.daIncassare])).toEqual([['Turno AMT', 24000, true]])
+  })
+})
+
+describe('malattia', () => {
+  it('i turni del giorno non contano e la notte non dà smonto', () => {
+    const giornate = [{ id: 'm', giorno: '2026-12-10', tipo: 'malattia', creatoIl: 0, modificatoIl: 0 }]
+    const notte = conOra('n', 10, 20, 8, { tipo: 'guardiaNotturna' })
+    expect(turniFatti([intero('a', 10), intero('b', 11)], giorniMalattia(giornate)).map((t) => t.id)).toEqual(['b'])
+    expect(smontiDaCreare([notte], giornate)).toEqual([])
+    expect(smontiDaCreare([notte], [])).toHaveLength(1)
+    expect(impegniTra({ turni: [intero('a', 10), intero('b', 11)], giornate }, '2026-12-10', '2026-12-11').filter((i) => i.fonte === 'turno').map((i) => i.saltato)).toEqual([true, undefined])
+  })
+})
+
+describe('mattina e pomeriggio', () => {
+  const giorno = (t: Turno[]) => turniPerGiorno(t).get('2026-12-15')!.map((x) => x.id)
+  it('due turni senza orario si scambiano, anche in agenda', () => {
+    const t = [intero('a', 15), intero('b', 15)]
+    const cambiati = scambiaNelGiorno(t, 'a', 'b')!
+    const dopo = t.map((x) => cambiati.find((c) => c.id === x.id) ?? x)
+    expect([giorno(t), giorno(dopo)]).toEqual([['a', 'b'], ['b', 'a']])
+    expect(Object.fromEntries(fasceDelGiorno(turniPerGiorno(dopo)))).toEqual({ b: 'M', a: 'P' })
+    expect(conPosizioneIndicativa(impegniTra({ turni: dopo }, '2026-12-15', '2026-12-15')).map((i) => [i.id, i.minutoInizio])).toEqual([['b', 480], ['a', 840]])
+    // Di nuovo: torna come prima.
+    const ancora = scambiaNelGiorno(dopo, 'a', 'b')!
+    expect(giorno(dopo.map((x) => ancora.find((c) => c.id === x.id) ?? x))).toEqual(['a', 'b'])
+  })
+  it('con un turno di mattina già con orario, l’altro va al pomeriggio e si può spostare', () => {
+    const t = [intero('a', 15), conOra('b', 15, 8, 14)]
+    expect(giorno(t)).toEqual(['b', 'a'])
+    const c = scambiaNelGiorno(t, 'a', 'b')!
+    const dopo = t.map((x) => c.find((y) => y.id === x.id) ?? x)
+    expect(giorno(dopo)).toEqual(['a', 'b'])
+    expect(giorno(dopo.map((x) => scambiaNelGiorno(dopo, 'b', 'a')!.find((y) => y.id === x.id) ?? x))).toEqual(['b', 'a'])
+  })
+  it('due turni con orario non si scambiano; tre senza orario sì', () => {
+    expect(scambiaNelGiorno([conOra('a', 15, 8, 12), conOra('b', 15, 14, 18)], 'a', 'b')).toBeUndefined()
+    const t = [intero('a', 15), intero('b', 15), intero('c', 15)]
+    const c = scambiaNelGiorno(t, 'a', 'c')!
+    expect(giorno(t.map((x) => c.find((y) => y.id === x.id) ?? x))).toEqual(['c', 'b', 'a'])
+  })
+})
+
+describe('colleghi', () => {
+  it('testo al passaggio del cursore e nomi già usati', () => {
+    expect(testoAlPassaggio({ strutturato: 'Rossi', specializzandi: 'Bianchi, Verdi', note: 'portare camice' })).toBe('Strutturato: Rossi\nSpecializzandi: Bianchi, Verdi\nNota: portare camice')
+    expect(testoAlPassaggio({ note: 'solo nota' })).toBe('solo nota')
+    expect(testoAlPassaggio({})).toBeUndefined()
+    expect(elencoNomi('Bianchi, bianchi; Verdi ')).toEqual(['Bianchi', 'Verdi'])
+    expect(nomiUsati([intero('a', 1, { specializzandi: 'Verdi' }), intero('b', 2, { specializzandi: 'Bianchi, Neri' })], 'specializzandi')).toEqual(['Bianchi', 'Neri', 'Verdi'])
+  })
+})

@@ -17,9 +17,9 @@ export function genereDi(i: Pick<Impegno, 'fonte' | 'id'>): GenereScuola | undef
   return i.id.startsWith('goi:') ? 'goi' : 'riunione'
 }
 
-/** Voci del periodo per giorno: niente nei giorni di ferie, smonto e monto notte. */
+/** Voci del periodo per giorno: niente nei giorni di ferie, malattia, smonto e monto notte. */
 export function vociScuola(d: DatiAgenda, da: string, a: string, adesso = Date.now()): Map<string, VoceScuola[]> {
-  const assente = new Set((d.giornate ?? []).filter((g) => ['ferie', 'smontoNotte'].includes(tipoGiornataDa(g.tipo))).map((g) => g.giorno))
+  const assente = new Set((d.giornate ?? []).filter((g) => ['ferie', 'malattia', 'smontoNotte'].includes(tipoGiornataDa(g.tipo))).map((g) => g.giorno))
   for (const t of d.turni ?? []) if (tipoTurnoDa(t.tipo) === 'guardiaNotturna') assente.add(chiaveGiorno(giornoDi(t.inizio)))
   const out = new Map<string, VoceScuola[]>()
   for (const i of impegniTra(d, da, a, adesso)) {

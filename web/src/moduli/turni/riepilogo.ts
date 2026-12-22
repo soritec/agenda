@@ -10,7 +10,8 @@ import { minuti, type DatiTurno, type TipoTurno } from './tipi'
  *   (domenica, sabato se impostato, festività nazionale);
  * - `minutiInGiorniFestivi` conta i minuti lavorati in giorni festivi (anche la parte festiva di una notte);
  * - le ore di un turno sono quelle inserite a mano, se presenti;
- * - i compensi sono solo la somma di quelli inseriti a mano: l'app non li calcola.
+ * - i turni AMT (casa di comunità) si contano a parte: non entrano in nessun totale della specializzazione;
+ * - i compensi (AMT compresi) sono solo la somma di quelli inseriti a mano: l'app non li calcola.
  */
 export interface RiepilogoMensile {
   anno: number
@@ -26,6 +27,8 @@ export interface RiepilogoMensile {
   turniFestivi: number
   minutiInGiorniFestivi: number
   compensoCent: number
+  turniAmt: number
+  minutiAmt: number
 }
 
 export interface OpzioniRiepilogo {
@@ -42,18 +45,19 @@ export function calcolaRiepilogo(turni: DatiTurno[], anno: number, mese: number,
   const r: RiepilogoMensile = {
     anno, mese, numeroTurni: 0, minutiTotali: 0,
     minutiPerSede: new Map(), minutiPerTipo: new Map(), turniPerTipo: new Map(),
-    notti: 0, guardieGiorno: 0, turniFestivi: 0, minutiInGiorniFestivi: 0, compensoCent: 0,
+    notti: 0, guardieGiorno: 0, turniFestivi: 0, minutiInGiorniFestivi: 0, compensoCent: 0, turniAmt: 0, minutiAmt: 0,
   }
 
   for (const turno of turni) {
     if (turno.inizio < periodo.inizio || turno.inizio >= periodo.fine) continue
     const m = minuti(turno)
+    if (turno.compensoCent !== undefined) r.compensoCent += turno.compensoCent
+    if (turno.tipo === 'amt') { r.turniAmt += 1; r.minutiAmt += m; continue }
     r.numeroTurni += 1
     r.minutiTotali += m
     somma(r.minutiPerSede, turno.sedeId, m)
     somma(r.minutiPerTipo, turno.tipo, m)
     somma(r.turniPerTipo, turno.tipo, 1)
-    if (turno.compensoCent !== undefined) r.compensoCent += turno.compensoCent
     if (turno.tipo === 'guardiaNotturna') r.notti += 1
     if (turno.tipo === 'guardiaDiurna') r.guardieGiorno += 1
     if (turno.tipo === 'festivo' || eFestivo(turno.inizio, { sabatoFestivo })) r.turniFestivi += 1

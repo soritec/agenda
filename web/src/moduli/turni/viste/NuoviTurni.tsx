@@ -2,8 +2,8 @@ import { useMemo, useState } from 'react'
 import { istante, stessoGiorno, type GiornoCivile } from '../../../nucleo/calendario'
 import { eFestivo } from '../../../nucleo/festivita'
 import * as F from '../../../nucleo/formati'
-import { salva, salvaTanti } from '../../../dati/archivio'
-import { aggiungiSmonti } from '../smonto'
+import { salvaTanti } from '../../../dati/archivio'
+import { aggiungiSmonti, segnaGiornate } from '../smonto'
 import { useCollezione, useImpostazioni } from '../../../dati/hooks'
 import { Avviso, Campo } from '../../../interfaccia/componenti'
 import { IconaAvanti, IconaIndietro } from '../../../interfaccia/icone'
@@ -12,7 +12,7 @@ import { avvisi as calcolaAvvisi } from '../controlli'
 import { intervallo, intervalloTuttoIlGiorno } from '../orari'
 import { ETICHETTE_GIORNATA, minuti, TIPI_GIORNATA, TIPI_TURNO, tipoGiornataDa, TITOLI_GIORNATA, TITOLI_TIPO_TURNO, tipoTurnoDa, type DatiTurno, type TipoTurno } from '../tipi'
 import {
-  celleMese, chiaveGiorno, classeSigla, datiDa, giornoDaChiave, larghezzaTurno, minutiDaOrario, minutiDaOreScritte, oggi, orarioDaMinuti, perId, siglaTurno, titoloTurno, turniPerGiorno,
+  celleMese, chiaveGiorno, classeSigla, coloreDi, datiDa, giornoDaChiave, larghezzaTurno, minutiDaOrario, minutiDaOreScritte, oggi, orarioDaMinuti, perId, siglaTurno, titoloTurno, turniPerGiorno,
 } from '../supporto'
 
 const GIORNI = ['L', 'M', 'M', 'G', 'V', 'S', 'D']
@@ -117,10 +117,7 @@ export function NuoviTurni({ anno: annoIniziale, mese: meseIniziale, giorniInizi
       if (giorniDaSegnare.length === 0) return
       setSalvataggio(true)
       // Una sola giornata per giorno: se ce n'era un'altra (es. riposo), viene sostituita.
-      for (const giorno of giorniDaSegnare) {
-        const esistente = (ferie ?? []).find((f) => f.giorno === giorno)
-        await salva('ferie', esistente ? { ...esistente, tipo: giornata } : { giorno, tipo: giornata })
-      }
+      await segnaGiornate(giorniDaSegnare, giornata)
       vai(`/turni?mese=${parametroMese(annoIniziale, meseIniziale)}`)
       return
     }
@@ -174,7 +171,7 @@ export function NuoviTurni({ anno: annoIniziale, mese: meseIniziale, giorniInizi
                       const gg = (ferie ?? []).find((f) => f.giorno === k)
                       return gg ? <span className={`etichetta-giornata g-${tipoGiornataDa(gg.tipo)}`}>{ETICHETTE_GIORNATA[tipoGiornataDa(gg.tipo)]}</span> : null
                     })()}
-                    {esistenti.map((t) => <span key={t.id} className="turno-mini"><span className={`${classeSigla(t.tipo)} barra-turno`} style={{ opacity: 0.55, width: larghezzaTurno(t) }}>{siglaTurno(t, mappaModelli)}</span></span>)}
+                    {esistenti.map((t) => <span key={t.id} className="turno-mini"><span className={`${classeSigla(t.tipo, coloreDi(t, mappaModelli))} barra-turno`} style={{ opacity: 0.55, width: larghezzaTurno(t) }}>{siglaTurno(t, mappaModelli)}</span></span>)}
                   </span>
                 </button>
               )
@@ -191,7 +188,7 @@ export function NuoviTurni({ anno: annoIniziale, mese: meseIniziale, giorniInizi
             <button key={m.id} type="button" className="scelta" aria-pressed={scelta === m.id} onClick={() => scegli(m.id)}>
               <span style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
                 <span style={{ fontWeight: 600 }}>{m.nome}</span>
-                <span className={classeSigla(m.tipo)}>{m.sigla}</span>
+                <span className={classeSigla(m.tipo, m.colore)}>{m.sigla}</span>
               </span>
               <span className="secondario piccolo numeri">{m.tuttoIlGiorno ? 'Tutto il giorno' : `${orarioDaMinuti(m.minutoInizio)} – ${orarioDaMinuti(m.minutoFine)}`}</span>
             </button>

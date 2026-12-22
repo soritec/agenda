@@ -11,6 +11,7 @@ export const TIPI_TURNO = [
   'ecografia',
   'salaOperatoria',
   'sostituzioneMMG',
+  'amt',
   'festivo',
   'domiciliare',
   'reparto',
@@ -25,6 +26,8 @@ export const TITOLI_TIPO_TURNO: Record<TipoTurno, string> = {
   ecografia: 'Ecografia',
   salaOperatoria: 'Sala operatoria',
   sostituzioneMMG: 'Sostituzione MMG',
+  /** Lavoro in casa di comunità: fuori dalla specializzazione, contato a parte. */
+  amt: 'AMT',
   festivo: 'Festivo',
   domiciliare: 'Domiciliare',
   reparto: 'Reparto',
@@ -66,11 +69,11 @@ export function minuti(t: DatiTurno): number {
 }
 
 /** Giornate senza turno, segnate sul calendario. */
-export const TIPI_GIORNATA = ['ferie', 'riposo', 'congresso', 'smontoNotte'] as const
+export const TIPI_GIORNATA = ['ferie', 'riposo', 'malattia', 'congresso', 'smontoNotte'] as const
 export type TipoGiornata = (typeof TIPI_GIORNATA)[number]
-export const TITOLI_GIORNATA: Record<TipoGiornata, string> = { ferie: 'Ferie', riposo: 'Riposo', congresso: 'Congresso', smontoNotte: 'Smonto notte' }
+export const TITOLI_GIORNATA: Record<TipoGiornata, string> = { ferie: 'Ferie', riposo: 'Riposo', malattia: 'Malattia', congresso: 'Congresso', smontoNotte: 'Smonto notte' }
 /** Etichetta corta nel calendario. */
-export const ETICHETTE_GIORNATA: Record<TipoGiornata, string> = { ferie: 'Ferie', riposo: 'Riposo', congresso: 'Congr.', smontoNotte: 'Smonto' }
+export const ETICHETTE_GIORNATA: Record<TipoGiornata, string> = { ferie: 'Ferie', riposo: 'Riposo', malattia: 'Malattia', congresso: 'Congr.', smontoNotte: 'Smonto' }
 
 export function tipoGiornataDa(grezzo: string | undefined): TipoGiornata {
   return (TIPI_GIORNATA as readonly string[]).includes(grezzo ?? '') ? (grezzo as TipoGiornata) : 'ferie'

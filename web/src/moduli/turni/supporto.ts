@@ -1,6 +1,8 @@
 import { componenti, giornoDi, giornoSettimana, giorniNelMese, type GiornoCivile } from '../../nucleo/calendario'
 import type { Assegnazione, ModelloTurno, Turno } from '../../dati/modello'
+import { coloreAmtDa } from './amt'
 import { assegnazioneDelMese } from './assegnazioni'
+import { ordinaGiorno } from './ordineGiorno'
 import { tipoTurnoDa, TITOLI_TIPO_TURNO, type DatiTurno } from './tipi'
 
 /** Dal record salvato ai dati usati dai calcoli. */
@@ -23,7 +25,31 @@ export function siglaTurno(t: Pick<Turno, 'tipo' | 'modelloId'>, modelli: Map<st
 }
 
 /** Classi CSS della sigla: un colore tenue diverso per ogni tipo di turno. */
-export const classeSigla = (tipo: string) => `sigla t-${tipoTurnoDa(tipo)}`
+export const classeSigla = (tipo: string, colore?: string) => `sigla ${classeColore(tipo, colore)}`
+/** Solo il colore: quello del tipo oppure, per i turni AMT, quello scelto nel turno tipo. */
+export const classeColore = (tipo: string, colore?: string) =>
+  tipoTurnoDa(tipo) === 'amt' ? `t-amt amt-${coloreAmtDa(colore)}` : `t-${tipoTurnoDa(tipo)}`
+/** Colore di un turno, preso dal suo turno tipo. */
+export const coloreDi = (t: Pick<Turno, 'modelloId'>, modelli: Map<string, ModelloTurno>) => (t.modelloId ? modelli.get(t.modelloId)?.colore : undefined)
+
+/** Nomi scritti separati da virgola (o punto e virgola) → elenco senza vuoti e doppioni. */
+export const elencoNomi = (testo: string | undefined): string[] =>
+  (testo ?? '').split(/[,;\n]/).map((n) => n.trim()).filter((n, i, tutti) => n && tutti.findIndex((x) => x.toLowerCase() === n.toLowerCase()) === i)
+
+/** Nomi già usati nei turni, dal più recente, da proporre mentre si scrive. */
+export function nomiUsati(turni: Pick<Turno, 'inizio' | 'strutturato' | 'specializzandi'>[], campo: 'strutturato' | 'specializzandi'): string[] {
+  return elencoNomi([...turni].sort((a, b) => b.inizio - a.inizio).map((t) => t[campo] ?? '').join(','))
+}
+
+/** Con chi si lavora e la nota: quello che compare passando col cursore sul turno. */
+export function testoColleghi(t: Pick<Turno, 'strutturato' | 'specializzandi'>): string {
+  return [
+    t.strutturato && `Strutturato: ${t.strutturato}`,
+    t.specializzandi && `${elencoNomi(t.specializzandi).length > 1 ? 'Specializzandi' : 'Specializzando/a'}: ${t.specializzandi}`,
+  ].filter(Boolean).join('\n')
+}
+export const testoAlPassaggio = (t: Pick<Turno, 'strutturato' | 'specializzandi' | 'note'>): string | undefined =>
+  [testoColleghi(t), t.note && (t.strutturato || t.specializzandi) ? `Nota: ${t.note}` : t.note].filter(Boolean).join('\n') || undefined
 
 export function chiaveGiorno(g: GiornoCivile): string {
   return `${g.anno}-${String(g.mese).padStart(2, '0')}-${String(g.giorno).padStart(2, '0')}`
@@ -54,6 +80,7 @@ export function turniPerGiorno(turni: Turno[]): Map<string, Turno[]> {
     const k = chiaveGiorno(giornoDi(t.inizio))
     mappa.set(k, [...(mappa.get(k) ?? []), t])
   }
+  for (const [k, elenco] of mappa) mappa.set(k, ordinaGiorno(elenco))
   return mappa
 }
 
@@ -114,9 +141,9 @@ export function orarioCompatto(t: Pick<Turno, 'inizio' | 'fine' | 'tuttoIlGiorno
   return `${f(t.inizio)}–${f(t.fine)}`
 }
 
-/** Sede del turno: la sua, oppure quella dell'ospedale di assegnazione del mese. */
-export function sedeEffettiva(t: Pick<Turno, 'sedeId' | 'inizio'>, assegnazioni: Assegnazione[] | undefined): string | undefined {
-  if (t.sedeId) return t.sedeId
+/** Sede del turno: la sua, oppure quella dell'ospedale di assegnazione del mese (non per i turni AMT, che sono altrove). */
+export function sedeEffettiva(t: Pick<Turno, 'sedeId' | 'inizio' | 'tipo'>, assegnazioni: Assegnazione[] | undefined): string | undefined {
+  if (t.sedeId || tipoTurnoDa(t.tipo) === 'amt') return t.sedeId
   const c = componenti(t.inizio)
   return assegnazioneDelMese(assegnazioni ?? [], c.anno, c.mese)?.periodo.sedeId
 }

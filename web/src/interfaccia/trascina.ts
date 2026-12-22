@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react'
 export interface Rilascio {
   giorno: string
   minuto?: number
+  /** Elemento (`data-elemento`) sopra cui è stato lasciato. */
+  sopra?: string
 }
 
 /**
@@ -15,6 +17,7 @@ export interface Rilascio {
 export function useTrascinamento<T>(onSposta: (elemento: T, dove: Rilascio) => void, onPremuto?: (chiave: string) => void) {
   const [attivo, setAttivo] = useState<string>()
   const scattata = useRef(false)
+  const lasciatoAlle = useRef(0)
   const corrente = useRef<{
     chiave: string; elemento: T; sorgente: HTMLElement; x0: number; y0: number; mouse: boolean
     armato: boolean; trascina: boolean; timer?: ReturnType<typeof setTimeout>; fantasma?: HTMLElement; bersaglio?: HTMLElement; pulisci: () => void
@@ -33,10 +36,12 @@ export function useTrascinamento<T>(onSposta: (elemento: T, dove: Rilascio) => v
   }, [attivo])
 
   function destinazione(x: number, y: number): { el: HTMLElement; dove: Rilascio } | undefined {
-    const el = (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLElement>('[data-giorno]')
+    const sotto = document.elementFromPoint(x, y) as HTMLElement | null
+    const el = sotto?.closest<HTMLElement>('[data-giorno]')
+    const sopra = sotto?.closest<HTMLElement>('[data-elemento]')?.dataset.elemento
     if (!el?.dataset.giorno) return undefined
     const oraDa = el.dataset.oraDa, altezza = el.dataset.altezzaOra
-    if (oraDa === undefined || altezza === undefined) return { el, dove: { giorno: el.dataset.giorno } }
+    if (oraDa === undefined || altezza === undefined) return { el, dove: { giorno: el.dataset.giorno, sopra } }
     const r = el.getBoundingClientRect()
     // Quarti d'ora, partendo dal punto in alto dell'elemento trascinato.
     const minuto = Number(oraDa) * 60 + Math.round(((y - r.top) / Number(altezza)) * 4) * 15
@@ -108,6 +113,7 @@ export function useTrascinamento<T>(onSposta: (elemento: T, dove: Rilascio) => v
     }
     const lascia = (x: number, y: number) => {
       if (stato.trascina && stato.fantasma) {
+        lasciatoAlle.current = Date.now()
         const top = y - Number(stato.fantasma.dataset.dy)
         const giorno = destinazione(x, y)
         const conOra = giorno && giorno.el.dataset.oraDa !== undefined ? destinazione(x, top + 2) ?? giorno : giorno
@@ -151,5 +157,7 @@ export function useTrascinamento<T>(onSposta: (elemento: T, dove: Rilascio) => v
     scattata.current = false
     return s
   }
-  return { attivo, setAttivo, gestori, eraPressione }
+  /** Vero subito dopo un trascinamento: il clic che lo conclude può arrivare allo spazio vuoto sotto. */
+  const appenaLasciato = () => Date.now() - lasciatoAlle.current < 300
+  return { attivo, setAttivo, gestori, eraPressione, appenaLasciato }
 }

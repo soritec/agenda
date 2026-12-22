@@ -1,6 +1,7 @@
 import type { CategoriaBudget, Movimento, ObiettivoRisparmio, Ricorrente, Tassa, Turno } from '../../dati/modello'
 import { componenti, giornoDi } from '../../nucleo/calendario'
 import { chiaveGiorno, giornoDaChiave } from '../turni/supporto'
+import { tipoTurnoDa } from '../turni/tipi'
 
 export type TipoMovimento = 'entrata' | 'uscita'
 /** Anche i soldi messi da parte e quelli ripresi dai risparmi: non sono né entrate né uscite. */
@@ -154,7 +155,7 @@ export function vociDelMese(d: DatiBudget, mese: string): Voce[] {
     if (!t.compensoCent) continue
     const giorno = chiaveGiorno(giornoDi(t.inizio))
     if (meseDi(giorno) !== mese) continue
-    voci.push({ chiave: `t:${t.id}`, origine: 'turno', id: t.id, tipo: 'entrata', importoCent: t.compensoCent, giorno, categoriaId: categoriaTurno(t), titolo: nomi.get(categoriaTurno(t)) ?? 'Compenso turno', daIncassare: t.stato !== 'pagato' })
+    voci.push({ chiave: `t:${t.id}`, origine: 'turno', id: t.id, tipo: 'entrata', importoCent: t.compensoCent, giorno, categoriaId: categoriaTurno(t), titolo: tipoTurnoDa(t.tipo) === 'amt' ? 'Turno AMT' : nomi.get(categoriaTurno(t)) ?? 'Compenso turno', daIncassare: t.stato !== 'pagato' })
   }
   // Le tasse universitarie (sezione Specializzazione) contano come uscite, senza riscriverle qui.
   for (const t of d.tasse ?? []) {

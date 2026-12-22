@@ -4,7 +4,7 @@ import * as F from '../../../nucleo/formati'
 import { elimina, ripristina, salva, salvaImpostazioni } from '../../../dati/archivio'
 import { useCollezione, useImpostazioni } from '../../../dati/hooks'
 import { fileUtili } from '../fileUtili'
-import { FERIE_ANNUE, ferieUsate } from '../../turni/ferie'
+import { annoAccademico, FERIE_ANNUE, ferieUsate, nomeAnnoAccademico } from '../../turni/ferie'
 import type { Collegamento, EsameOLezione } from '../../../dati/modello'
 import { Campo, Foglio, mostraAvviso } from '../../../interfaccia/componenti'
 import { IconaArticolo, IconaAttestato, IconaCalcolatrice, IconaCappello, IconaEuro, IconaImpostazioni, IconaLavagna, IconaLibro, IconaLogbook, IconaMicroscopio, IconaCalendario } from '../../../interfaccia/icone'
@@ -133,9 +133,9 @@ export function Specializzazione() {
           <span className="dettaglio">Cosa ho imparato e cosa approfondire</span>
         </a>
         <a className="riquadro-sezione" href="#/specializzazione/ferie">
-          <span className="titolo"><span className="icona-sezione quadratino" style={{ color: '#5E5A54', background: '#ECE9E4' }}><IconaCalendario dimensione={18} /></span>Storico ferie</span>
-          <span className="valore">{ferieUsate(giornate ?? [], oggi().anno)}</span>
-          <span className="dettaglio">giorni usati su {FERIE_ANNUE} nel {oggi().anno}</span>
+          <span className="titolo"><span className="icona-sezione quadratino" style={{ color: '#5E5A54', background: '#ECE9E4' }}><IconaCalendario dimensione={18} /></span>Ferie e malattia</span>
+          <span className="valore">{ferieUsate(giornate ?? [], annoAccademico(chiaveGiorno(oggi())))}</span>
+          <span className="dettaglio">ferie su {FERIE_ANNUE} nel {nomeAnnoAccademico(annoAccademico(chiaveGiorno(oggi())))}</span>
         </a>
         <a className="riquadro-sezione" href="#/specializzazione/fileutili">
           <span className="titolo"><span className="icona-sezione quadratino" style={{ color: '#6E5A3E', background: '#F0E9DC' }}><IconaLibro dimensione={18} /></span>File utili</span>

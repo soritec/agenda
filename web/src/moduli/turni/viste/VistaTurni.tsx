@@ -3,14 +3,16 @@ import { useMemo, useState } from 'react'
 import { giornoDi, intervalloMese, istante, stessoGiorno } from '../../../nucleo/calendario'
 import { eFestivo } from '../../../nucleo/festivita'
 import * as F from '../../../nucleo/formati'
-import { elimina, ripristina, salva, salvaTanti } from '../../../dati/archivio'
+import { elimina, salva, salvaTanti } from '../../../dati/archivio'
 import { CATALOGO_SCUOLA } from '../catalogoScuola'
 import { conOrariFissi } from '../senzaOrari'
-import { eliminaTurno as eliminaTurnoConSmonto, spostaTurno } from '../smonto'
+import { eliminaTurno as eliminaTurnoConSmonto, segnaGiornate, spostaTurno, togliGiornata } from '../smonto'
 import { useTrascinamento, type Rilascio } from '../../../interfaccia/trascina'
 import { turnoSpostato } from '../../agenda/sposta'
 import type { GiornataSpeciale, Turno } from '../../../dati/modello'
-import { FERIE_ANNUE, ferieUsate } from '../ferie'
+import { annoAccademico, FERIE_ANNUE, ferieUsate, nomeAnnoAccademico } from '../ferie'
+import { giorniMalattia, turniFatti } from '../malattia'
+import { scambiaNelGiorno } from '../ordineGiorno'
 import { useCollezione, useImpostazioni } from '../../../dati/hooks'
 import { Foglio, mostraAvviso } from '../../../interfaccia/componenti'
 import { GiornoRapido } from './GiornoRapido'
@@ -27,7 +29,7 @@ import { sovrapposizioni } from '../controlli'
 import { calcolaRiepilogo } from '../riepilogo'
 import { AREE_ROTAZIONE, areaDelMese, MESI_PER_ROTAZIONE, TITOLI_AREA, type AreaRotazione } from '../rotazione'
 import { ETICHETTE_GIORNATA, minuti, TIPI_GIORNATA, tipoGiornataDa, tipoTurnoDa, TITOLI_GIORNATA, TITOLI_TIPO_TURNO, type TipoTurno } from '../tipi'
-import { celleMese, chiaveGiorno, classeSigla, datiConSede, datiDa, larghezzaTurno, sedeEffettiva, oggi, orarioCompatto, perId, siglaTurno, titoloTurno, turniPerGiorno } from '../supporto'
+import { celleMese, chiaveGiorno, classeSigla, coloreDi, datiConSede, datiDa, larghezzaTurno, sedeEffettiva, oggi, orarioCompatto, perId, siglaTurno, testoAlPassaggio, titoloTurno, turniPerGiorno } from '../supporto'
 
 const GIORNI = ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom']
 
@@ -56,6 +58,7 @@ export function VistaTurni({ anno, mese }: { anno: number; mese: number }) {
   const [inModifica, setInModifica] = useState<string>()
   const [giornoAperto, setGiornoAperto] = useState<string>()
   const ferieDelGiorno = useMemo(() => new Map((ferie ?? []).map((f) => [f.giorno, f])), [ferie])
+  const malattia = useMemo(() => giorniMalattia(ferie), [ferie])
   type Trascinato = { turno?: Turno; giornata?: GiornataSpeciale }
   // Tenere premuto: compare la × del giorno; tenere premuto e muovere (o trascinare col mouse): sposta in un altro giorno.
   const pressione = useTrascinamento<Trascinato>((x, dove) => void sposta(x, dove), (giorno) => setInModifica(giorno.split('|')[0]))
@@ -63,21 +66,38 @@ export function VistaTurni({ anno, mese }: { anno: number; mese: number }) {
     setInModifica(undefined)
     if (x.turno) {
       const da = chiaveGiorno(giornoDi(x.turno.inizio))
-      if (da === dove.giorno) return
+      if (da === dove.giorno) {
+        // Stesso giorno: lasciato sopra un altro turno (o ce n'è solo un altro) → si scambiano mattina e pomeriggio.
+        const delGiorno = perGiorno.get(da) ?? []
+        const altro = delGiorno.find((t) => t.id === dove.sopra && t.id !== x.turno!.id) ?? (delGiorno.length === 2 && dove.sopra !== x.turno.id ? delGiorno.find((t) => t.id !== x.turno!.id) : undefined)
+        if (!altro) return
+        const cambiati = scambiaNelGiorno(delGiorno, x.turno.id, altro.id)
+        if (!cambiati) { mostraAvviso('Questi turni hanno già un orario: cambialo aprendo il turno'); return }
+        const prima = delGiorno.filter((t) => cambiati.some((c) => c.id === t.id))
+        await salvaTanti('turni', cambiati)
+        mostraAvviso(`Scambiati: ${titoloTurno(x.turno, mappaModelli)} e ${titoloTurno(altro, mappaModelli)}`, () => void salvaTanti('turni', prima))
+        return
+      }
       const annulla = await spostaTurno(x.turno, turnoSpostato(x.turno, { giorno: dove.giorno }))
       mostraAvviso(`${titoloTurno(x.turno, mappaModelli)} spostato a ${F.dataEstesa(istante(Number(dove.giorno.slice(0, 4)), Number(dove.giorno.slice(5, 7)), Number(dove.giorno.slice(8, 10)), 12))}`, () => void annulla())
     } else if (x.giornata) {
       const g = x.giornata
       if (g.giorno === dove.giorno) return
       if (ferieDelGiorno.has(dove.giorno)) { mostraAvviso('Quel giorno ha già una giornata segnata'); return }
+      if (tipoGiornataDa(g.tipo) === 'malattia') {
+        const annullaTolta = await togliGiornata(g)
+        const annullaSegnata = await segnaGiornate([dove.giorno], 'malattia')
+        mostraAvviso('Malattia spostata', () => void annullaSegnata().then(annullaTolta))
+        return
+      }
       await salva('ferie', { ...g, giorno: dove.giorno })
       mostraAvviso(`${TITOLI_GIORNATA[tipoGiornataDa(g.tipo)]} spostato`, () => void salva('ferie', g))
     }
   }
-  async function eliminaGiornata(id: string, nome: string) {
-    await elimina('ferie', id)
+  async function eliminaGiornata(g: GiornataSpeciale, nome: string) {
+    const annulla = await togliGiornata(g)
     setInModifica(undefined)
-    mostraAvviso(`Tolto: ${nome}`, () => void ripristina('ferie', id))
+    mostraAvviso(`Tolto: ${nome}`, () => void annulla())
   }
   async function eliminaTurno(id: string, nome: string) {
     const annulla = await eliminaTurnoConSmonto(id)
@@ -90,19 +110,20 @@ export function VistaTurni({ anno, mese }: { anno: number; mese: number }) {
   const perGiorno = useMemo(() => turniPerGiorno(turni ?? []), [turni])
   const sabatoFestivo = impostazioni?.sabatoFestivo
   const riepilogo = useMemo(
-    () => (turni && impostazioni ? calcolaRiepilogo(turni.map((t) => datiConSede(t, assegnazioni)), anno, mese, { sabatoFestivo }) : undefined),
-    [turni, assegnazioni, impostazioni, sabatoFestivo, anno, mese],
+    () => (turni && impostazioni ? calcolaRiepilogo(turniFatti(turni, malattia).map((t) => datiConSede(t, assegnazioni)), anno, mese, { sabatoFestivo }) : undefined),
+    [turni, malattia, assegnazioni, impostazioni, sabatoFestivo, anno, mese],
   )
   const delMese = useMemo(() => {
     const { inizio, fine } = intervalloMese(anno, mese)
     return (turni ?? []).filter((t) => t.inizio >= inizio && t.inizio < fine)
   }, [turni, anno, mese])
-  const numeroSovrapposizioni = useMemo(() => sovrapposizioni(delMese.map(datiDa)).length, [delMese])
+  const numeroSovrapposizioni = useMemo(() => sovrapposizioni(turniFatti(delMese, malattia).map(datiDa)).length, [delMese, malattia])
   const tipiDelMese = useMemo(() => [...new Set(delMese.map((t) => tipoTurnoDa(t.tipo)))] as TipoTurno[], [delMese])
+  const amtDelMese = useMemo(() => [...new Map(delMese.filter((t) => tipoTurnoDa(t.tipo) === 'amt').map((t) => [titoloTurno(t, mappaModelli), coloreDi(t, mappaModelli)]))], [delMese, mappaModelli])
   const prossimi = useMemo(() => {
     const ora = Date.now()
-    return (turni ?? []).filter((t) => t.fine > ora).sort((a, b) => a.inizio - b.inizio).slice(0, 5)
-  }, [turni])
+    return turniFatti(turni ?? [], malattia).filter((t) => t.fine > ora).sort((a, b) => a.inizio - b.inizio).slice(0, 5)
+  }, [turni, malattia])
 
   const qui = parametroMese(anno, mese)
   const giornateMese = TIPI_GIORNATA.map((tipo) => ({
@@ -198,7 +219,7 @@ export function VistaTurni({ anno, mese }: { anno: number; mese: number }) {
                             {ETICHETTE_GIORNATA[tipoGiornataDa(ferieGiorno.tipo)]}
                           </button>
                           <button type="button" className={`elimina rapida${modifica ? ' visibile' : ''}`} aria-label={`Togli ${TITOLI_GIORNATA[tipoGiornataDa(ferieGiorno.tipo)]}`}
-                            onClick={() => void eliminaGiornata(ferieGiorno.id, TITOLI_GIORNATA[tipoGiornataDa(ferieGiorno.tipo)])}>×</button>
+                            onClick={() => void eliminaGiornata(ferieGiorno, TITOLI_GIORNATA[tipoGiornataDa(ferieGiorno.tipo)])}>×</button>
                         </span>
                       )}
                       {delGiorno.map((t) => {
@@ -206,11 +227,11 @@ export function VistaTurni({ anno, mese }: { anno: number; mese: number }) {
                         return (
                           <span key={t.id} className="turno-mini">
                             <span className="riga-turno">
-                              <a className={`${classeSigla(t.tipo)} barra-turno`} style={{ width: larghezzaTurno(t) }} href={`#/turni/${t.id}`}
-                                data-nota={modifica ? undefined : t.note || undefined}
+                              <a className={`${classeSigla(t.tipo, coloreDi(t, mappaModelli))} barra-turno${malattia.has(k) ? ' saltato' : ''}`} style={{ width: larghezzaTurno(t) }} href={`#/turni/${t.id}`}
+                                data-elemento={t.id} data-nota={modifica ? undefined : testoAlPassaggio(t)}
                                 {...pressione.gestori(`${k}|${t.id}`, { turno: t })}
                                 onClick={(e) => { if (pressione.eraPressione() || modifica) e.preventDefault() }}
-                                aria-label={`${nome}, ${t.tuttoIlGiorno ? 'tutto il giorno' : `${F.ora(t.inizio)}–${F.ora(t.fine)}`}${t.note ? `. Nota: ${t.note}` : ''}. Tieni premuto per eliminare`}>
+                                aria-label={`${nome}, ${t.tuttoIlGiorno ? 'tutto il giorno' : `${F.ora(t.inizio)}–${F.ora(t.fine)}`}${testoAlPassaggio(t) ? `. ${testoAlPassaggio(t)}` : ''}${malattia.has(k) ? '. Non fatto per malattia' : ''}. Tieni premuto per eliminare`}>
                                 {siglaTurno(t, mappaModelli)}
                                 {t.note && !modifica && <span className="ha-nota" />}
                               </a>
@@ -232,12 +253,13 @@ export function VistaTurni({ anno, mese }: { anno: number; mese: number }) {
               })}
             </div>
           </section>
-          <span className="secondario piccolo non-stampare">Tocca un giorno per aggiungere turni, ferie, riposo… Tieni premuto un turno per eliminarlo, o tienilo premuto e trascinalo in un altro giorno.</span>
+          <span className="secondario piccolo non-stampare">Tocca un giorno per aggiungere turni, ferie, riposo… Tieni premuto un turno per eliminarlo, o tienilo premuto e trascinalo in un altro giorno (o sopra un altro turno, per scambiare mattina e pomeriggio).</span>
           {tipiDelMese.length > 0 && (
             <div className="legenda">
-              {tipiDelMese.filter((t) => TITOLI_TIPO_TURNO[t]).map((t) => (
+              {tipiDelMese.filter((t) => TITOLI_TIPO_TURNO[t] && t !== 'amt').map((t) => (
                 <span key={t}><span className={classeSigla(t)} style={{ minWidth: 14, height: 12 }} />{TITOLI_TIPO_TURNO[t]}</span>
               ))}
+              {amtDelMese.map(([nome, colore]) => <span key={nome}><span className={classeSigla('amt', colore)} style={{ minWidth: 14, height: 12 }} />{nome}</span>)}
             </div>
           )}
         </div>
@@ -251,11 +273,12 @@ export function VistaTurni({ anno, mese }: { anno: number; mese: number }) {
                   {F.durata(riepilogo.minutiTotali)} · {riepilogo.numeroTurni} turni · {riepilogo.guardieGiorno} guardie di giorno · {riepilogo.notti} guardie di notte · {riepilogo.turniFestivi} festivi
                   {giornateMese.filter((x) => x.tipo !== 'smontoNotte').map((x) => ` · ${x.numero} ${TITOLI_GIORNATA[x.tipo].toLowerCase()}`).join('')}
                 </span>
+                {riepilogo.turniAmt > 0 && <span className="numeri piccolo">AMT, contati a parte: {riepilogo.turniAmt === 1 ? '1 turno' : `${riepilogo.turniAmt} turni`}{riepilogo.minutiAmt > 0 ? ` · ${F.durata(riepilogo.minutiAmt)}` : ''}</span>}
               </span>
               <IconaAvanti dimensione={16} />
             </a>
           )}
-          <a className="piccolo" href="#/specializzazione/ferie" title="Contano solo i giorni dal lunedì al venerdì non festivi">Ferie {qui.slice(0, 4)}: {ferieUsate(ferie ?? [], Number(qui.slice(0, 4)))} giorni su {FERIE_ANNUE}</a>
+          <a className="piccolo" href="#/specializzazione/ferie" title="Anno accademico, da novembre a ottobre. Contano solo i giorni dal lunedì al venerdì non festivi">Ferie {nomeAnnoAccademico(annoAccademico(qui))}: {ferieUsate(ferie ?? [], annoAccademico(qui))} giorni su {FERIE_ANNUE}</a>
           {numeroSovrapposizioni > 0 && (
             <div className="avviso">
               {numeroSovrapposizioni === 1 ? 'Due turni si sovrappongono' : `${numeroSovrapposizioni} sovrapposizioni tra turni`} in questo mese.

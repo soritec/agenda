@@ -1,19 +1,22 @@
 import { useMemo, useState } from 'react'
-import { aggiungiGiorni, intervalloMese, istante } from '../../../nucleo/calendario'
+import { aggiungiGiorni, giornoDi, intervalloMese, istante } from '../../../nucleo/calendario'
 import { creaIcs, type EventoIcs } from '../../../export/ics'
 import { eFestivo } from '../../../nucleo/festivita'
 import * as F from '../../../nucleo/formati'
 import { useCollezione, useImpostazioni } from '../../../dati/hooks'
 import { condividiOScarica, creaPdf, scarica, type CellaPdf, type Colore, type RigaPdf } from '../../../export/pdf'
+import type { Turno } from '../../../dati/modello'
 import { Avviso } from '../../../interfaccia/componenti'
 import { IconaAvanti, IconaIndietro } from '../../../interfaccia/icone'
 import { parametroMese } from '../../../interfaccia/navigazione'
+import { COLORI_AMT, coloreAmtDa } from '../amt'
+import { giorniMalattia, saltato, turniFatti } from '../malattia'
 import { calcolaRiepilogo } from '../riepilogo'
 import type { GenereScuola } from '../scuola'
 import { useVociScuola, VoceScuola } from './VoceScuola'
 import { areaDelMese, MESI_PER_ROTAZIONE, TITOLI_AREA } from '../rotazione'
 import { ETICHETTE_GIORNATA, minuti, TIPI_GIORNATA, tipoGiornataDa, tipoTurnoDa, TITOLI_GIORNATA, type TipoGiornata, type TipoTurno } from '../tipi'
-import { celleMese, chiaveGiorno, classeSigla, datiConSede, datiDa, fasceDelGiorno, giornoDaChiave, oggi, sedeEffettiva, orarioCompatto, perId, siglaTurno, titoloTurno, turniPerGiorno } from '../supporto'
+import { celleMese, chiaveGiorno, classeSigla, coloreDi, datiConSede, datiDa, fasceDelGiorno, giornoDaChiave, oggi, sedeEffettiva, orarioCompatto, perId, siglaTurno, titoloTurno, turniPerGiorno } from '../supporto'
 
 const GIORNI = ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom']
 const INTESTAZIONI = ['Data', 'Turno', 'Orario', 'Ore', 'Sede', 'Note']
@@ -25,6 +28,7 @@ const COLORI_PDF: Record<TipoTurno, Colore> = {
   reparto: [224, 235, 221],
   ambulatorio: [221, 231, 242],
   sostituzioneMMG: [236, 224, 234],
+  amt: COLORI_AMT.corallo.pdf,
   festivo: [244, 224, 214],
   domiciliare: [233, 228, 220],
   ecografia: [216, 236, 233],
@@ -36,6 +40,7 @@ const COLORI_PDF: Record<TipoTurno, Colore> = {
 const COLORI_GIORNATA: Record<TipoGiornata, Colore> = {
   ferie: [236, 233, 228],
   riposo: [226, 238, 245],
+  malattia: [245, 224, 224],
   congresso: [230, 239, 217],
   smontoNotte: [230, 230, 241],
 }
@@ -52,6 +57,8 @@ interface Riga extends RigaPdf {
   chiave: string
   ordine: number
   tipo?: TipoTurno
+  coloreAmt?: string
+  saltato?: boolean
   giornata?: TipoGiornata
   scuola?: GenereScuola
 }
@@ -83,7 +90,9 @@ export function StampaTurni({ anno, mese }: { anno: number; mese: number }) {
     () => new Map((ferie ?? []).filter((f) => f.giorno.startsWith(qui)).map((f) => [f.giorno, tipoGiornataDa(f.tipo)] as const)),
     [ferie, qui],
   )
-  const riepilogo = useMemo(() => calcolaRiepilogo(delMese.map((t) => datiConSede(t, assegnazioni)), anno, mese, { sabatoFestivo }), [delMese, assegnazioni, anno, mese, sabatoFestivo])
+  const malattia = useMemo(() => giorniMalattia(ferie), [ferie])
+  const colorePdf = (t: Turno): Colore => (saltato(t, malattia) ? [238, 236, 232] : tipoTurnoDa(t.tipo) === 'amt' ? COLORI_AMT[coloreAmtDa(coloreDi(t, mappaModelli))].pdf : COLORI_PDF[tipoTurnoDa(t.tipo)])
+  const riepilogo = useMemo(() => calcolaRiepilogo(turniFatti(delMese, malattia).map((t) => datiConSede(t, assegnazioni)), anno, mese, { sabatoFestivo }), [delMese, malattia, assegnazioni, anno, mese, sabatoFestivo])
 
   const nomeMese = F.mese(istante(anno, mese, 1))
   const titolo = `Turni · ${nomeMese.charAt(0).toUpperCase()}${nomeMese.slice(1)}`
@@ -94,16 +103,19 @@ export function StampaTurni({ anno, mese }: { anno: number; mese: number }) {
   const righe = useMemo(() => {
     const elenco: Riga[] = delMese.map((t) => {
       const tipo = tipoTurnoDa(t.tipo)
-      const m = minuti(datiDa(t))
+      const nonFatto = saltato(t, malattia)
+      const m = nonFatto ? 0 : minuti(datiDa(t))
       return {
         chiave: t.id,
-        ordine: t.inizio,
+        ordine: t.inizio + (t.tuttoIlGiorno ? (perGiorno.get(chiaveGiorno(giornoDi(t.inizio))) ?? []).findIndex((x) => x.id === t.id) : 0),
         tipo,
-        colore: COLORI_PDF[tipo],
+        coloreAmt: coloreDi(t, mappaModelli),
+        saltato: nonFatto,
+        colore: colorePdf(t),
         evidenza: eFestivo(t.inizio, { sabatoFestivo }) ? 'festivo' : undefined,
         celle: [
           F.dataBreve(t.inizio),
-          `${fasce.has(t.id) ? `(${fasce.get(t.id)}) ` : ''}${titoloTurno(t, mappaModelli)}`,
+          `${fasce.has(t.id) ? `(${fasce.get(t.id)}) ` : ''}${titoloTurno(t, mappaModelli)}${nonFatto ? ' (malattia)' : ''}`,
           t.tuttoIlGiorno ? '' : `${F.ora(t.inizio)} – ${F.ora(t.fine)}`,
           m > 0 ? F.durata(m) : '',
           mappaSedi.get(sedeEffettiva(t, assegnazioni) ?? '')?.nome ?? '',
@@ -130,7 +142,8 @@ export function StampaTurni({ anno, mese }: { anno: number; mese: number }) {
       senzaLinea: tutte[i + 1]?.celle[0] === r.celle[0],
       celle: tutte[i - 1]?.celle[0] === r.celle[0] ? ['', ...r.celle.slice(1)] : r.celle,
     }))
-  }, [delMese, giornateMese, mappaModelli, mappaSedi, sabatoFestivo, assegnazioni, scuola, fasce])
+  }, // eslint-disable-next-line react-hooks/exhaustive-deps
+  [delMese, perGiorno, malattia, giornateMese, mappaModelli, mappaSedi, sabatoFestivo, assegnazioni, scuola, fasce])
 
   const caselle = [
     { etichetta: 'ore lavorate', valore: F.durata(riepilogo.minutiTotali) },
@@ -138,10 +151,12 @@ export function StampaTurni({ anno, mese }: { anno: number; mese: number }) {
     { etichetta: 'guardie di giorno', valore: String(riepilogo.guardieGiorno) },
     { etichetta: 'guardie di notte', valore: String(riepilogo.notti) },
     { etichetta: 'festivi', valore: String(riepilogo.turniFestivi) },
+    ...(riepilogo.turniAmt > 0 ? [{ etichetta: riepilogo.minutiAmt > 0 ? `AMT, a parte · ${F.durata(riepilogo.minutiAmt)}` : 'turni AMT, a parte', valore: String(riepilogo.turniAmt) }] : []),
     ...TIPI_GIORNATA.map((tipo) => ({ tipo, n: [...giornateMese.values()].filter((x) => x === tipo).length }))
       .filter((x) => x.n > 0)
       .map((x) => ({ etichetta: TITOLI_GIORNATA[x.tipo].toLowerCase(), valore: String(x.n) })),
   ]
+  const esclusiAmt = riepilogo.turniAmt > 0 ? 'esclusi i turni AMT' : ''
   const nomeFile = `Turni ${nomeMese}.pdf`
 
   async function calendario(periodo: 'mese' | 'futuro') {
@@ -149,7 +164,7 @@ export function StampaTurni({ anno, mese }: { anno: number; mese: number }) {
     const { inizio: inizioMese, fine: fineMese } = intervalloMese(anno, mese)
     const daOggi = istante(g0.anno, g0.mese, g0.giorno)
     const dentro = (ms: number) => (periodo === 'mese' ? ms >= inizioMese && ms < fineMese : ms >= daOggi)
-    const eventi: EventoIcs[] = (turni ?? []).filter((t) => dentro(t.inizio)).map((t) => ({
+    const eventi: EventoIcs[] = turniFatti(turni ?? [], malattia).filter((t) => dentro(t.inizio)).map((t) => ({
       uid: `turno-${t.id}@agenda`,
       titolo: `${siglaTurno(t, mappaModelli)} · ${titoloTurno(t, mappaModelli)}`,
       inizio: t.inizio, fine: t.fine, tuttoIlGiorno: t.tuttoIlGiorno,
@@ -178,7 +193,7 @@ export function StampaTurni({ anno, mese }: { anno: number; mese: number }) {
       giorno: g.giorno,
       festivo: eFestivo(istante(g.anno, g.mese, g.giorno, 12), { sabatoFestivo }),
       giornata: giornata ? { testo: ETICHETTE_GIORNATA[giornata], colore: COLORI_GIORNATA[giornata] } : undefined,
-      sigle: (perGiorno.get(k) ?? []).map((t) => ({ testo: `${fasce.has(t.id) ? `(${fasce.get(t.id)}) ` : ''}${siglaTurno(t, mappaModelli)}`, colore: COLORI_PDF[tipoTurnoDa(t.tipo)] })),
+      sigle: (perGiorno.get(k) ?? []).map((t) => ({ testo: `${fasce.has(t.id) ? `(${fasce.get(t.id)}) ` : ''}${siglaTurno(t, mappaModelli)}`, colore: colorePdf(t) })),
       voci: (scuola.get(k) ?? []).map((v) => ({ testo: `${v.nome}${v.ora ? ` ${v.ora}` : ''}`, colore: COLORI_SCUOLA[v.genere].testo })),
     }
   })
@@ -191,7 +206,7 @@ export function StampaTurni({ anno, mese }: { anno: number; mese: number }) {
         // La freccia non esiste nel carattere del PDF.
         righe: righe.map((r) => ({ ...r, celle: r.celle.map((c) => c.replace('→', '›')) })),
         colonneGrassetto: [0, 1], colonnaColore: 1, colonneDestra: [3], colonnaNote: 5,
-        totaleTabella: ['Totale ore', '', '', F.durata(riepilogo.minutiTotali), '', ''],
+        totaleTabella: ['Totale ore', esclusiAmt, '', F.durata(riepilogo.minutiTotali), '', ''],
         piede: `Agenda · creato ${F.dataEstesa(Date.now())}`,
       })
       if (azione === 'scarica') scarica(blob, nomeFile)
@@ -249,7 +264,7 @@ export function StampaTurni({ anno, mese }: { anno: number; mese: number }) {
                 <span className="sigle">
                   {(perGiorno.get(k) ?? []).map((t) => (
                     <span key={t.id} className="turno-mini">
-                      <span className={`${classeSigla(t.tipo)} barra-turno`}>{fasce.has(t.id) && <small className="fascia">({fasce.get(t.id)})</small>}{siglaTurno(t, mappaModelli)}</span>
+                      <span className={`${classeSigla(t.tipo, coloreDi(t, mappaModelli))} barra-turno${malattia.has(k) ? ' saltato' : ''}`}>{fasce.has(t.id) && <small className="fascia">({fasce.get(t.id)})</small>}{siglaTurno(t, mappaModelli)}</span>
                       {orarioCompatto(t) && <span className="orario-mini">{orarioCompatto(t)}</span>}
                     </span>
                   ))}
@@ -270,9 +285,9 @@ export function StampaTurni({ anno, mese }: { anno: number; mese: number }) {
             <tr key={r.chiave} className={[r.giornata && 'riga-giornata-stampa', r.senzaLinea && 'senza-linea'].filter(Boolean).join(' ') || undefined}>
               <td style={{ fontWeight: 700, whiteSpace: 'nowrap' }} className={r.evidenza === 'festivo' ? 'data-festiva' : undefined}>{r.celle[0]}</td>
               <td style={{ fontWeight: r.scuola ? 500 : 700 }} className={r.scuola ? `testo-scuola s-${r.scuola}` : undefined}>
-                {r.tipo && <span className={classeSigla(r.tipo)} style={{ minWidth: 10, width: 10, height: 10, padding: 0, marginRight: 6, verticalAlign: 'middle' }} />}
+                {r.tipo && <span className={classeSigla(r.tipo, r.coloreAmt)} style={{ minWidth: 10, width: 10, height: 10, padding: 0, marginRight: 6, verticalAlign: 'middle' }} />}
                 {r.giornata && <span className={`pallino-giornata g-${r.giornata}`} style={{ width: 10, height: 10, marginRight: 6, verticalAlign: 'middle' }} />}
-                {r.celle[1]}
+                {r.saltato ? <s>{r.celle[1]}</s> : r.celle[1]}
               </td>
               <td className="numeri" style={{ whiteSpace: 'nowrap' }}>{r.celle[2]}</td>
               <td className="numeri" style={{ textAlign: 'right', fontWeight: 600 }}>{r.celle[3]}</td>
@@ -284,7 +299,7 @@ export function StampaTurni({ anno, mese }: { anno: number; mese: number }) {
         {righe.length > 0 && (
           <tfoot>
             <tr>
-              <td colSpan={3} style={{ fontWeight: 700 }}>Totale ore</td>
+              <td colSpan={3} style={{ fontWeight: 700 }}>Totale ore{esclusiAmt && <span className="secondario piccolo" style={{ fontWeight: 400 }}> {esclusiAmt}</span>}</td>
               <td className="numeri" style={{ textAlign: 'right', fontWeight: 700 }}>{F.durata(riepilogo.minutiTotali)}</td>
               <td colSpan={2} />
             </tr>

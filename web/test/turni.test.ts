@@ -227,7 +227,7 @@ describe('ferie usate', () => {
     const { ferieUsate } = await import('../src/moduli/turni/ferie')
     const f = (giorno: string, tipo = 'ferie') => ({ giorno, tipo })
     // 3/11 martedì sì; 7 e 8/11 weekend no; 8/12 festivo no; riposo no; altro anno no.
-    expect(ferieUsate([f('2026-11-03'), f('2026-11-07'), f('2026-11-08'), f('2026-12-08'), f('2026-11-04', 'riposo'), f('2027-01-04')], 2026)).toBe(1)
+    expect(ferieUsate([f('2026-11-03'), f('2026-11-07'), f('2026-11-08'), f('2026-12-08'), f('2026-11-04', 'riposo'), f('2027-11-04')], 2026)).toBe(1)
   })
 })
 

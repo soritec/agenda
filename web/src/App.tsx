@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { aggiungiGiorni, inizioGiorno } from './nucleo/calendario'
+import { aggiungiGiorni, giornoDi, inizioGiorno } from './nucleo/calendario'
 import * as F from './nucleo/formati'
 import { linkGoogleMaps } from './nucleo/viaggio'
 import { useCollezione, useImpostazioni } from './dati/hooks'
@@ -43,7 +43,8 @@ import { ImpostazioniSpecializzazione } from './moduli/specializzazione/viste/Im
 import { IconaImpostazioni, IconaPin } from './interfaccia/icone'
 import { VistaTurni } from './moduli/turni/viste/VistaTurni'
 import { impegniTra } from './moduli/agenda/impegni'
-import { chiaveGiorno, classeSigla, datiDa, oggi, perId, sedeEffettiva, siglaTurno, titoloTurno } from './moduli/turni/supporto'
+import { chiaveGiorno, classeSigla, coloreDi, datiDa, oggi, perId, sedeEffettiva, siglaTurno, testoColleghi, titoloTurno, turniPerGiorno } from './moduli/turni/supporto'
+import { giorniMalattia } from './moduli/turni/malattia'
 import { minuti } from './moduli/turni/tipi'
 
 export function App() {
@@ -126,7 +127,8 @@ function Oggi() {
   const noteOggi = altri.filter((i) => i.giorno === chiaveGiorno(g0) && i.fonte === 'nota')
   const altriDomani = altri.filter((i) => i.giorno !== chiaveGiorno(g0))
   const inizioOggi = inizioGiorno(g0), inizioDomani = inizioGiorno(aggiungiGiorni(g0, 1)), inizioDopodomani = inizioGiorno(aggiungiGiorni(g0, 2))
-  const ordinati = [...(turni ?? [])].sort((x, y) => x.inizio - y.inizio)
+  const malattia = giorniMalattia(giornate)
+  const ordinati = [...turniPerGiorno(turni ?? []).values()].flat()
   // Oggi: turni che iniziano oggi o sono ancora in corso (es. la notte iniziata ieri sera).
   const diOggi = ordinati.filter((t) => t.inizio < inizioDomani && t.fine > inizioOggi)
   const diDomani = ordinati.filter((t) => t.inizio >= inizioDomani && t.inizio < inizioDopodomani)
@@ -160,12 +162,13 @@ function Oggi() {
             <a href={`#/turni/${t.id}`} style={{ display: 'flex', flexDirection: 'column', gap: 4, color: 'var(--testo)' }}>
               <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                 <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <span className={classeSigla(t.tipo)}>{siglaTurno(t, mappaModelli)}</span>
+                  <span className={`${classeSigla(t.tipo, coloreDi(t, mappaModelli))}${malattia.has(chiaveGiorno(giornoDi(t.inizio))) ? ' saltato' : ''}`}>{siglaTurno(t, mappaModelli)}</span>
                   <span className="titolo">{titoloTurno(t, mappaModelli)}</span>
                 </span>
                 {minuti(datiDa(t)) > 0 && <span className="secondario piccolo numeri">{F.durata(minuti(datiDa(t)))}</span>}
               </span>
               <span className="secondario piccolo numeri">{t.tuttoIlGiorno ? 'Tutto il giorno' : `${F.ora(t.inizio)} – ${F.ora(t.fine)}`}{sede ? ` · ${sede.nome}` : ''}</span>
+              {testoColleghi(t) && <span className="secondario piccolo" style={{ whiteSpace: 'pre-line' }}>{testoColleghi(t)}</span>}
               {t.note && <span className="piccolo" style={{ whiteSpace: 'pre-wrap' }}>{t.note}</span>}
             </a>
             {(partenza || sede?.indirizzo) && (
@@ -192,7 +195,7 @@ function Oggi() {
           {diDomani.length + altriDomani.length === 0 && <div className="vuoto piccolo">Niente in programma</div>}
           {diDomani.map((t) => (
             <a key={t.id} className="riga piccolo" href={`#/turni/${t.id}`}>
-              <span className={classeSigla(t.tipo)}>{siglaTurno(t, mappaModelli)}</span>
+              <span className={`${classeSigla(t.tipo, coloreDi(t, mappaModelli))}${malattia.has(chiaveGiorno(giornoDi(t.inizio))) ? ' saltato' : ''}`}>{siglaTurno(t, mappaModelli)}</span>
               <span className="crescente">
                 <span style={{ fontWeight: 500 }}>{titoloTurno(t, mappaModelli)}</span>
                 <span className="secondario numeri">{t.tuttoIlGiorno ? 'Tutto il giorno' : `${F.ora(t.inizio)} – ${F.ora(t.fine)}`}{mappaSedi.get(sedeEffettiva(t, assegnazioni) ?? '') ? ` · ${mappaSedi.get(sedeEffettiva(t, assegnazioni) ?? '')!.nome}` : ''}</span>

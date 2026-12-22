@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState, type MouseEvent, type TouchEvent 
 import { aggiungiGiorni, componenti, giornoDi, istante } from '../../../nucleo/calendario'
 import { eFestivo } from '../../../nucleo/festivita'
 import * as F from '../../../nucleo/formati'
-import { elimina, ripristina, salva } from '../../../dati/archivio'
+import { elimina, ripristina, salva, salvaTanti } from '../../../dati/archivio'
 import { useCollezione, useImpostazioni } from '../../../dati/hooks'
 import type { Evento, NotaGiorno } from '../../../dati/modello'
 import { creaIcs, type EventoIcs } from '../../../export/ics'
@@ -16,14 +16,15 @@ import { IconaAvanti, IconaIndietro, IconaPin, IconaPiu, IconaTask } from '../..
 import { vai } from '../../../interfaccia/navigazione'
 import { useTrascinamento, type Rilascio } from '../../../interfaccia/trascina'
 import { differenzaGiorni, piuGiorniData, turnoSpostato } from '../sposta'
-import { eliminaTurno, spostaTurno } from '../../turni/smonto'
+import { scambiaNelGiorno } from '../../turni/ordineGiorno'
+import { eliminaTurno, spostaTurno, togliGiornata } from '../../turni/smonto'
 import { FormAttivita } from '../../specializzazione/viste/Esami'
 import { NuovaSessioneDaAgenda } from '../../studio/viste/Piani'
 import { FormTask, segnaFatto } from '../../task/viste/Task'
 import { useCondivisi } from '../../../dati/condiviso'
 import { useProfili } from '../../../interfaccia/profili'
 import type { Attivita } from '../../../dati/modello'
-import { celleMese, chiaveGiorno, giornoDaChiave, minutiDaOrario, oggi, orarioDaMinuti, perId } from '../../turni/supporto'
+import { celleMese, chiaveGiorno, fasceDelGiorno, giornoDaChiave, minutiDaOrario, oggi, orarioDaMinuti, perId, turniPerGiorno } from '../../turni/supporto'
 import {
   blocchiPerGiorno, CATEGORIE_EVENTO, categoriaDa, conPosizioneIndicativa, FONTI, giorniTra, impegniTra, lunediDi, perGiorno, spostaGiorni, testoOrario,
   TITOLI_CATEGORIA, TITOLI_FONTE, TITOLO_VOCE, type CategoriaEvento, type Fonte, type Impegno,
@@ -149,6 +150,18 @@ export function Agenda({ vistaParam, giornoParam, eventoAperto, notaAperta }: { 
   /** Sposta un elemento trascinato nel giorno (e all'ora) dove è stato lasciato; con "Annulla". */
   async function spostaImpegno(i: Impegno, dove: Rilascio) {
     const delta = differenzaGiorni(i.giorno, dove.giorno)
+    // Due attività senza orario nello stesso giorno: portandone una nell'altra metà della giornata si scambiano.
+    if (delta === 0 && i.fonte === 'turno' && i.orientativo && i.fascia && dove.minuto !== undefined && (dove.minuto >= 12 * 60 ? 'P' : 'M') !== i.fascia) {
+      const delGiorno = turniPerGiorno(turni ?? []).get(i.giorno) ?? []
+      const fasce = fasceDelGiorno(new Map([[i.giorno, delGiorno]]))
+      const altro = delGiorno.find((t) => t.id !== i.id && fasce.has(t.id))
+      const cambiati = altro && scambiaNelGiorno(delGiorno, i.id, altro.id)
+      if (!cambiati) return
+      const prima = delGiorno.filter((t) => cambiati.some((c) => c.id === t.id))
+      await salvaTanti('turni', cambiati)
+      mostraAvviso('Scambiati mattina e pomeriggio', () => void salvaTanti('turni', prima))
+      return
+    }
     // Un turno senza orari cambia solo giorno: non prende l'ora dove viene lasciato.
     if (delta === 0 && (dove.minuto === undefined || dove.minuto === i.minutoInizio || i.orientativo)) return
     let annulla: (() => Promise<unknown>) | undefined
@@ -203,8 +216,9 @@ export function Agenda({ vistaParam, giornoParam, eventoAperto, notaAperta }: { 
     let annulla: () => Promise<void>
     if (genereDi(i)) annulla = await eliminaVoceScuola(i, impostazioni?.riunioniTolte)
     else if (i.fonte === 'turno') annulla = await eliminaTurno(i.id)
+    else if (i.fonte === 'giornata') annulla = await togliGiornata(giornate!.find((g) => g.id === i.id)!)
     else {
-      const collezione = i.fonte === 'studio' ? 'sessioniPiano' : i.fonte === 'journal' ? 'journalClub' : i.fonte === 'nota' ? 'noteGiorno' : i.fonte === 'evento' ? 'eventi' : i.fonte === 'giornata' ? 'ferie' : i.fonte === 'task' ? 'attivita' : 'esami'
+      const collezione = i.fonte === 'studio' ? 'sessioniPiano' : i.fonte === 'journal' ? 'journalClub' : i.fonte === 'nota' ? 'noteGiorno' : i.fonte === 'evento' ? 'eventi' : i.fonte === 'task' ? 'attivita' : 'esami'
       await elimina(collezione, i.id)
       annulla = () => ripristina(collezione, i.id)
     }
@@ -255,7 +269,7 @@ export function Agenda({ vistaParam, giornoParam, eventoAperto, notaAperta }: { 
     await salva('eventi', { ...e, minutoFine })
     mostraAvviso(`Fino alle ${orarioBreve(minutoFine)}`, () => void salva('eventi', e))
   }
-  const comuni = { ridimensiona: (i: Impegno, m: number) => void ridimensiona(i, m), visibili, oggiChiave, festivo, apri, rimozione, mappaAttivita, aggiungi: (giorno: string, minuto?: number) => setAggiunta({ giorno, minuto }), aggiungiNota: (giorno: string) => setAggiunta({ giorno, cosa: 'nota' }), aggiungiTask: (giorno: string) => setTaskNuovo(giorno) }
+  const comuni = { ridimensiona: (i: Impegno, m: number) => void ridimensiona(i, m), visibili, oggiChiave, festivo, apri, rimozione, mappaAttivita, aggiungi: (giorno: string, minuto?: number) => { if (!pressione.appenaLasciato()) setAggiunta({ giorno, minuto }) }, aggiungiNota: (giorno: string) => { if (!pressione.appenaLasciato()) setAggiunta({ giorno, cosa: 'nota' }) }, aggiungiTask: (giorno: string) => { if (!pressione.appenaLasciato()) setTaskNuovo(giorno) } }
 
   return (
     <div className="schermata">
@@ -360,7 +374,7 @@ function SceltaAggiunta({ aggiunta, onScegli, onChiudi }: { aggiunta: Aggiunta; 
         {voce('Nota del giorno', 'promemoria fissato sul giorno', () => onScegli('nota'), 'f-nota')}
         {voce('Impegno', 'visita, riunione, appuntamento…', () => onScegli('evento'), 'f-evento')}
         {MEDICO && voce('Turno', 'guardia, reparto, sala…', () => vai(`#/turni/nuovi?mese=${aggiunta.giorno.slice(0, 7)}&giorni=${aggiunta.giorno}`), 'f-turno')}
-        {MEDICO && voce('Ferie o riposo', 'dal calendario dei turni', () => vai(`#/turni?mese=${aggiunta.giorno.slice(0, 7)}`), 'f-giornata')}
+        {MEDICO && voce('Ferie, riposo o malattia', 'dal calendario dei turni', () => vai(`#/turni?mese=${aggiunta.giorno.slice(0, 7)}`), 'f-giornata')}
         {voce('Sessione di studio', 'in un piano di studio o libera', () => onScegli('studio'), 'f-studio')}
         {voce('Task', 'cosa fare entro quel giorno', () => vai(`#/task/nuovo?giorno=${aggiunta.giorno}${aggiunta.minuto !== undefined ? `&minuto=${aggiunta.minuto}` : ''}`), 'f-task')}
         {voce('Esame', MEDICO ? 'della specializzazione' : "o consegna di un elaborato", () => onScegli('esame'), 'f-esame')}
@@ -579,7 +593,7 @@ function VistaSettimana({ visibili: tutte, oggiChiave, festivo, apri, aggiungi, 
 }
 
 /** Classi di colore della voce: i turni riusano i colori della sigla. */
-const classeVoce = (i: Impegno) => (i.fonte === 'turno' ? `voce sigla ${i.colore}` : `voce ${i.colore}`)
+const classeVoce = (i: Impegno) => (i.fonte === 'turno' ? `voce sigla ${i.colore}${i.saltato ? ' saltato' : ''}` : `voce ${i.colore}`)
 
 /** Elenco di impegni (usato anche nella pagina Oggi). */
 export function ElencoImpegni({ voci, conData, vuoto, onApri, rimozione }: { voci: Impegno[]; conData?: boolean; vuoto?: string; onApri?: (i: Impegno, e: MouseEvent) => void; rimozione?: Rimozione }) {

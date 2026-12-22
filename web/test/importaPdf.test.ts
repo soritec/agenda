@@ -21,9 +21,9 @@ describe('lettura dei turni dal PDF', () => {
       ['Martedì 3', 'Verdi', 'Gialli', 'Bianchi', 'Rossi'],
     ])]
     expect(leggiTurni(pezzi, ['rossi']).turni).toEqual([
-      { giorno: '2026-11-01', sigla: 'G', colonna: 'Gruppo A G' },
-      { giorno: '2026-11-02', sigla: 'N', colonna: 'Gruppo A N' },
-      { giorno: '2026-11-03', sigla: 'N', colonna: 'Gruppo B N' },
+      { giorno: '2026-11-01', sigla: 'G', colonna: 'Gruppo A G', colleghi: ['Bianchi'] },
+      { giorno: '2026-11-02', sigla: 'N', colonna: 'Gruppo A N', colleghi: ['Gialli'] },
+      { giorno: '2026-11-03', sigla: 'N', colonna: 'Gruppo B N', colleghi: ['Bianchi'] },
     ])
   })
 
@@ -54,6 +54,23 @@ describe('lettura dei turni dal PDF', () => {
       { giorno: '2026-11-06', sigla: 'F', colonna: '', giornata: 'ferie' },
       { giorno: '2026-11-08', sigla: 'Cs', colonna: '', nelFile: 'cons' },
     ] })
+  })
+
+  it('trova i colleghi con lo stesso turno: guardie insieme, sigle diverse no', () => {
+    const colonne = [titolo, ...tabella([['ALTRA TABELLA'], ['', 'Rossi', 'BIANCHI', 'Verdi'], ['Lunedì 2', 'G', 'GSP', 'N'], ['Martedì 3', 'NSP', '', 'N'], ['Mercoledì 4', 'eco', 'smo', 'op']], 2)]
+    expect(leggiTurni(colonne, ['Rossi']).turni.map((t) => [t.giorno, t.colleghi])).toEqual([['2026-11-02', ['Bianchi']], ['2026-11-03', ['Verdi']], ['2026-11-04', undefined]])
+
+    const pezzo = (testo: string, x: number, y: number): PezzoTesto => ({ testo, x, y, larghezza: testo.length * 5, pagina: 1 })
+    const casella = (giorno: number, n = 0) => 248 + 54 * (giorno - 1) + 18 * n
+    const griglia = [
+      pezzo('novembre 2026', 148, 143), ...[1, 2, 3, 4, 5, 6].map((g) => pezzo(`${g}L`, casella(g) + 22, 143)),
+      pezzo('Bianchi', 170, 174), pezzo('ROS', casella(1), 174), pezzo('eco', casella(2), 174), pezzo('F', casella(3), 174),
+      pezzo('Rossi', 170, 190), pezzo('II anno', 60, 190), pezzo('R', casella(1), 190), pezzo('op', casella(2), 190), pezzo('F', casella(3), 190), pezzo('N', casella(4), 190),
+      pezzo('VERDI', 170, 206), pezzo('R', casella(1, 1), 206), pezzo('op', casella(2), 206), pezzo('NSP', casella(4), 206),
+    ]
+    expect(leggiTurni(griglia, ['Rossi']).turni.map((t) => [t.giorno, t.sigla, t.colleghi])).toEqual([
+      ['2026-11-01', 'R', ['Bianchi', 'Verdi']], ['2026-11-02', 'op', ['Verdi']], ['2026-11-03', 'F', undefined], ['2026-11-04', 'N', ['Verdi']],
+    ])
   })
 
   it('senza mese o senza nome non trova niente', () => {
