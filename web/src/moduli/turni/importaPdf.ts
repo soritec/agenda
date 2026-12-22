@@ -7,7 +7,7 @@
  * Logica pura: l'utente conferma sempre prima che i turni vengano salvati.
  */
 
-export interface PezzoTesto { testo: string; x: number; y: number; larghezza: number; pagina: number }
+export interface PezzoTesto { testo: string; x: number; y: number; larghezza: number; pagina: number; /** Casella di Excel: `larghezza` è quella vera della casella, non del testo. */ casella?: boolean }
 export interface TurnoLetto {
   /** "2026-11-17" */
   giorno: string
@@ -18,6 +18,8 @@ export interface TurnoLetto {
   giornata?: 'riposo' | 'ferie'
   /** Sigla com'è scritta nel file, se diversa da `sigla`. */
   nelFile?: string
+  /** Griglia del mese: turno solo di mattina o solo di pomeriggio. */
+  fascia?: 'M' | 'P'
   /** Chi altro ha lo stesso turno quel giorno, secondo il file. */
   colleghi?: string[]
 }
@@ -46,9 +48,14 @@ export function meseDelFile(pezzi: PezzoTesto[]): string | undefined {
   return undefined
 }
 
-/** Le guardie dello stesso orario si fanno insieme, anche se la sigla cambia (triage o sala parto). */
-const GRUPPO_GUARDIA: Record<string, string> = { g: 'giorno', gg: 'giorno', gsp: 'giorno', n: 'notte', gn: 'notte', nsp: 'notte' }
-const gruppoSigla = (sigla: string) => GRUPPO_GUARDIA[normalizza(sigla)] ?? normalizza(sigla)
+const GUARDIE: Record<string, string> = { g: 'giorno', gg: 'giorno', gsp: 'giorno', n: 'notte', gn: 'notte', nsp: 'notte' }
+/** Durante una guardia interessa solo chi è in triage: chi è in sala parto (GSP, NSP) non si segna tra i colleghi. */
+const IN_SALA_PARTO = new Set(['gsp', 'nsp'])
+/** La sigla di un collega corrisponde al proprio turno? Guardie: stesso orario e collega in triage; il resto: stessa sigla. */
+function stessoTurno(mia: string, collega: string): boolean {
+  const a = normalizza(mia), b = normalizza(collega)
+  return GUARDIE[a] ? GUARDIE[a] === GUARDIE[b] && !IN_SALA_PARTO.has(b) : a === b
+}
 
 /** "ROSSI" → "Rossi"; i nomi già scritti con le minuscole restano come sono. */
 const nomePulito = (t: string) => {
@@ -107,8 +114,9 @@ function colonneGriglia(pezzi: PezzoTesto[]): { y: number; inizio: number; passo
 /** Griglia del mese: ogni giorno ha più caselle (mattina, pomeriggio…); pezzi uguali nello stesso giorno sono un turno solo. */
 function turniDellaGriglia(pezzi: PezzoTesto[], griglia: NonNullable<ReturnType<typeof colonneGriglia>>, cercati: Set<string>, mese: string): TurnoLetto[] {
   const turni: TurnoLetto[] = []
+  /** Turni di una riga: per ogni giorno e sigla, le caselle occupate (0 = mattina, 1 = pomeriggio, 2 = la terza). */
   const rigaDi = (y: number) => {
-    const out: TurnoLetto[] = []
+    const out = new Map<string, { t: TurnoLetto; caselle: Set<number> }>()
     for (const p of pezzi) {
       if (p.x < griglia.inizio || Math.abs(p.y - y) > 3) continue
       const n = Math.floor((p.x - griglia.inizio) / griglia.passo) + 1
@@ -116,23 +124,32 @@ function turniDellaGriglia(pezzi: PezzoTesto[], griglia: NonNullable<ReturnType<
       const k = normalizza(scritta)
       if (n > griglia.ultimo || k === 'x' || DA_SALTARE.has(k)) continue
       const sigla = SIGLE_ESATTE[scritta] ?? SIGLE_GRIGLIA[k] ?? scritta
-      out.push({
-        giorno: `${mese}-${String(n).padStart(2, '0')}`, sigla, colonna: '', giornata: GIORNATE_GRIGLIA[k],
-        ...(sigla !== scritta ? { nelFile: scritta } : {}),
-      })
+      const giorno = `${mese}-${String(n).padStart(2, '0')}`
+      const chiave = `${giorno}|${normalizza(sigla)}`
+      const voce = out.get(chiave) ?? { t: { giorno, sigla, colonna: '', giornata: GIORNATE_GRIGLIA[k], ...(sigla !== scritta ? { nelFile: scritta } : {}) }, caselle: new Set<number>() }
+      const casellaA = (x: number) => Math.min(2, Math.max(0, Math.floor(((x - griglia.inizio - (n - 1) * griglia.passo) / griglia.passo) * 3)))
+      // In Excel una casella unita copre più parti del giorno; nel PDF si conosce solo il testo, e conta il suo centro.
+      const centro = p.x + p.larghezza / 2
+      for (let c = casellaA(p.casella ? p.x + 1 : centro); c <= casellaA(p.casella ? p.x + p.larghezza - 1 : centro); c++) voce.caselle.add(c)
+      out.set(chiave, voce)
     }
-    return out
+    return [...out.values()]
   }
+  const fasciaDi = (t: TurnoLetto, c: Set<number>): 'M' | 'P' | undefined =>
+    t.giornata || GUARDIE[normalizza(t.sigla)] ? undefined : c.has(0) ? (c.size === 1 ? 'M' : undefined) : c.has(1) ? 'P' : undefined
   for (const nome of pezzi.filter((p) => p.x < griglia.inizio && p.y > griglia.y && cercati.has(normalizza(p.testo)))) {
     // Gli altri nomi stanno nella stessa colonna del proprio (allineati a sinistra o al centro).
     const centro = nome.x + nome.larghezza / 2
     const altri = pezzi
       .filter((p) => p.x < griglia.inizio && p.y > griglia.y && Math.abs(p.y - nome.y) > 3 && !cercati.has(normalizza(p.testo)) && sembraNome(p.testo)
         && (Math.abs(p.x - nome.x) <= 4 || Math.abs(p.x + p.larghezza / 2 - centro) <= 4))
-      .map((p) => ({ nome: p.testo, turni: new Set(rigaDi(p.y).filter((t) => !t.giornata).map((t) => `${t.giorno}|${gruppoSigla(t.sigla)}`)) }))
-    for (const t of rigaDi(nome.y)) {
-      const k = `${t.giorno}|${gruppoSigla(t.sigla)}`
-      turni.push(conColleghi(t, altri.filter((x) => x.turni.has(k)).map((x) => x.nome)))
+      .map((p) => ({ nome: p.testo, turni: rigaDi(p.y).filter((v) => !v.t.giornata) }))
+    for (const { t, caselle } of rigaDi(nome.y)) {
+      // Insieme solo nella stessa parte della giornata: chi è di mattina non è con chi è di pomeriggio. Le guardie durano tutto il turno.
+      const insieme = altri.filter((x) => x.turni.some((v) => v.t.giorno === t.giorno && stessoTurno(t.sigla, v.t.sigla)
+        && (GUARDIE[normalizza(t.sigla)] || [...v.caselle].some((c) => caselle.has(c)))))
+      const fascia = fasciaDi(t, caselle)
+      turni.push(conColleghi(fascia ? { ...t, fascia } : t, insieme.map((x) => x.nome)))
     }
   }
   return turni
@@ -180,13 +197,13 @@ export function leggiTurni(pezzi: PezzoTesto[], nomi: string[]): { mese?: string
           // Una colonna per persona: nella casella c'è la sigla.
           for (const s of sigleIn(c)) {
             turni.push(conColleghi({ giorno: chiave, sigla: s, colonna: col.testo },
-              altreCaselle.filter((x) => sembraNome(x.col.testo) && sigleIn(x.c).some((y) => gruppoSigla(y) === gruppoSigla(s))).map((x) => x.col.testo)))
+              altreCaselle.filter((x) => sembraNome(x.col.testo) && sigleIn(x.c).some((y) => stessoTurno(s, y))).map((x) => x.col.testo)))
           }
         } else if (cercati.has(normalizza(c.testo))) {
           // Nome nella casella: la sigla viene dall'intestazione, i colleghi dalle altre colonne dello stesso turno.
           const sigla = siglaColonna(col)
           turni.push(conColleghi({ giorno: chiave, sigla, colonna: col.testo },
-            altreCaselle.filter((x) => sembraNome(x.c.testo) && gruppoSigla(siglaColonna(x.col)) === gruppoSigla(sigla)).map((x) => x.c.testo)))
+            altreCaselle.filter((x) => sembraNome(x.c.testo) && stessoTurno(sigla, siglaColonna(x.col))).map((x) => x.c.testo)))
         }
       }
     }

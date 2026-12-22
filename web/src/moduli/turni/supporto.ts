@@ -48,8 +48,8 @@ export function testoColleghi(t: Pick<Turno, 'strutturato' | 'specializzandi'>):
     t.specializzandi && `${elencoNomi(t.specializzandi).length > 1 ? 'Specializzandi' : 'Specializzando/a'}: ${t.specializzandi}`,
   ].filter(Boolean).join('\n')
 }
-export const testoAlPassaggio = (t: Pick<Turno, 'strutturato' | 'specializzandi' | 'note'>): string | undefined =>
-  [testoColleghi(t), t.note && (t.strutturato || t.specializzandi) ? `Nota: ${t.note}` : t.note].filter(Boolean).join('\n') || undefined
+export const testoAlPassaggio = (t: Pick<Turno, 'strutturato' | 'specializzandi' | 'note'>, sede?: string): string | undefined =>
+  [sede && `Sede: ${sede}`, testoColleghi(t), t.note && (sede || t.strutturato || t.specializzandi) ? `Nota: ${t.note}` : t.note].filter(Boolean).join('\n') || undefined
 
 export function chiaveGiorno(g: GiornoCivile): string {
   return `${g.anno}-${String(g.mese).padStart(2, '0')}-${String(g.giorno).padStart(2, '0')}`

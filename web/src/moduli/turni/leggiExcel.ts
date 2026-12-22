@@ -9,7 +9,7 @@ export interface CellaFoglio { riga: number; colonna: number; testo: string; col
 export function pezziDaCelle(nome: string, pagina: number, celle: CellaFoglio[]): PezzoTesto[] {
   return [
     { testo: nome, x: 0, y: 0, larghezza: 0, pagina },
-    ...celle.map((c) => ({ testo: c.testo, x: c.colonna * 20, y: c.riga * 16, larghezza: c.colonne * 20, pagina })),
+    ...celle.map((c) => ({ testo: c.testo, x: c.colonna * 20, y: c.riga * 16, larghezza: c.colonne * 20, pagina, casella: true })),
   ]
 }
 

@@ -4,6 +4,8 @@ import { eFestivo } from '../../../nucleo/festivita'
 import * as F from '../../../nucleo/formati'
 import { salvaTanti } from '../../../dati/archivio'
 import { aggiungiSmonti, segnaGiornate } from '../smonto'
+import { sedeDaNome, sediProposte } from '../sedi'
+import { CampoNomi } from './CampoNomi'
 import { useCollezione, useImpostazioni } from '../../../dati/hooks'
 import { Avviso, Campo } from '../../../interfaccia/componenti'
 import { IconaAvanti, IconaIndietro } from '../../../interfaccia/icone'
@@ -31,6 +33,7 @@ export function NuoviTurni({ anno: annoIniziale, mese: meseIniziale, giorniInizi
   const [scelta, setScelta] = useState<string>()
   const [personale, setPersonale] = useState({ tipo: 'reparto' as TipoTurno, inizio: '08:00', fine: '16:00', sedeId: '' })
   const [tuttoIlGiorno, setTuttoIlGiorno] = useState(false)
+  const [sedeAmt, setSedeAmt] = useState('')
   const [oreScritte, setOreScritte] = useState('')
   const [salvataggio, setSalvataggio] = useState(false)
 
@@ -105,6 +108,7 @@ export function NuoviTurni({ anno: annoIniziale, mese: meseIniziale, giorniInizi
 
   function scegli(id: string) {
     setScelta(id)
+    setSedeAmt((sedi ?? []).find((s) => s.id === mappaModelli.get(id)?.sedeId)?.nome ?? '')
     setTuttoIlGiorno(id === PERSONALIZZATO ? false : Boolean(mappaModelli.get(id)?.tuttoIlGiorno))
   }
 
@@ -123,9 +127,10 @@ export function NuoviTurni({ anno: annoIniziale, mese: meseIniziale, giorniInizi
     }
     if (nuovi.length === 0) return
     setSalvataggio(true)
+    const sedeScritta = modello?.tipo === 'amt' ? await sedeDaNome(sedeAmt) : undefined
     const salvati = await salvaTanti('turni', nuovi.map((n) => ({
       inizio: n.inizio, fine: n.fine, tipo: n.tipo, stato: 'pianificato' as const, tuttoIlGiorno: n.tuttoIlGiorno,
-      sedeId: n.sedeId, modelloId: modello?.id, minutiManuali: n.minutiManuali, origine: 'manuale' as const,
+      sedeId: modello?.tipo === 'amt' ? sedeScritta : n.sedeId, modelloId: modello?.id, minutiManuali: n.minutiManuali, origine: 'manuale' as const,
     })))
     await aggiungiSmonti(salvati)
     vai(`/turni?mese=${parametroMese(annoIniziale, meseIniziale)}`)
@@ -204,6 +209,10 @@ export function NuoviTurni({ anno: annoIniziale, mese: meseIniziale, giorniInizi
             </button>
           ))}
         </div>
+        {modello?.tipo === 'amt' && (
+          <CampoNomi etichetta={giorni.length > 1 ? 'Sede (vale per tutti i giorni scelti)' : 'Sede di questo giorno'} esempio="Scrivi o scegli la sede" valore={sedeAmt}
+            proposte={sediProposte(sedi ?? [], turni ?? [], modelli ?? [])} onCambia={setSedeAmt} />
+        )}
         {scelta && !giornata && (
           <label className="interruttore" style={{ borderBottom: 'none', padding: '4px 0' }}>
             <span>Tutto il giorno (senza orari)</span>

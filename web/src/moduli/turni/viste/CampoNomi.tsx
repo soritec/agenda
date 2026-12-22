@@ -2,8 +2,8 @@ import { useState } from 'react'
 import { Campo } from '../../../interfaccia/componenti'
 import { elencoNomi } from '../supporto'
 
-/** Campo per i nomi dei colleghi: mentre si scrive propone quelli già usati. `piu` = più nomi separati da virgola. */
-export function CampoNomi({ etichetta, valore, proposte, piu, onCambia }: { etichetta: string; valore: string; proposte: string[]; piu?: boolean; onCambia: (v: string) => void }) {
+/** Campo per nomi (colleghi, sedi): mentre si scrive propone quelli già usati. `piu` = più nomi separati da virgola. */
+export function CampoNomi({ etichetta, valore, proposte, piu, esempio = 'Cognome', onCambia }: { etichetta: string; valore: string; proposte: string[]; piu?: boolean; esempio?: string; onCambia: (v: string) => void }) {
   const [attivo, setAttivo] = useState(false)
   const parti = piu ? valore.split(',') : [valore]
   const inCorso = parti[parti.length - 1]!.trim().toLowerCase()
@@ -15,7 +15,7 @@ export function CampoNomi({ etichetta, valore, proposte, piu, onCambia }: { etic
   }
   return (
     <Campo etichetta={etichetta}>
-      <input value={valore} autoComplete="off" autoCapitalize="words" placeholder={piu ? 'Più nomi separati da virgola' : 'Cognome'}
+      <input value={valore} autoComplete="off" autoCapitalize="words" placeholder={piu ? 'Più nomi separati da virgola' : esempio}
         onChange={(e) => onCambia(e.target.value)} onFocus={() => setAttivo(true)} onBlur={() => setAttivo(false)} />
       {visibili.length > 0 && (
         <span className="nomi-proposti">

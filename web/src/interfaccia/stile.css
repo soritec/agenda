@@ -1366,3 +1366,11 @@ body.trascinando, body.trascinando * { cursor: grabbing !important; -webkit-user
 /* Nomi dei colleghi già usati */
 .nomi-proposti { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 @media (max-width: 640px) { .cella .etichetta-giornata.g-malattia { padding: 1px 0; letter-spacing: -0.02em; } }
+/* Conferma dei turni letti dal file: sotto ogni turno, i colleghi da confermare o correggere */
+.lista .riga.riga-importa { flex-direction: column; align-items: stretch; gap: 8px; cursor: default; }
+.testa-importa { display: flex; align-items: center; gap: 12px; cursor: pointer; width: 100%; }
+.testa-importa .crescente { flex: 1; min-width: 0; }
+.insieme-a { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding-left: 28px; }
+.insieme-a .campo { width: 100%; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.insieme-a .campo input { flex: 1; width: auto; min-width: 140px; min-height: 36px; padding: 5px 10px; }
+.insieme-a .nomi-proposti { width: 100%; margin-top: 0; }

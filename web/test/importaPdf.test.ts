@@ -47,29 +47,46 @@ describe('lettura dei turni dal PDF', () => {
     ]
     expect(leggiTurni(pezzi, ['Rossi'])).toEqual({ mese: '2026-11', turni: [
       { giorno: '2026-11-01', sigla: 'Rg', colonna: '', nelFile: 'RGI' },
-      { giorno: '2026-11-02', sigla: 'eco', colonna: '' },
-      { giorno: '2026-11-02', sigla: 'op', colonna: '' },
+      { giorno: '2026-11-02', sigla: 'eco', colonna: '', fascia: 'M' },
+      { giorno: '2026-11-02', sigla: 'op', colonna: '', fascia: 'P' },
       { giorno: '2026-11-03', sigla: 'N', colonna: '' },
       { giorno: '2026-11-05', sigla: 'RIPCO', colonna: '', giornata: 'riposo' },
       { giorno: '2026-11-06', sigla: 'F', colonna: '', giornata: 'ferie' },
-      { giorno: '2026-11-08', sigla: 'Cs', colonna: '', nelFile: 'cons' },
+      { giorno: '2026-11-08', sigla: 'Cs', colonna: '', nelFile: 'cons', fascia: 'M' },
     ] })
   })
 
-  it('trova i colleghi con lo stesso turno: guardie insieme, sigle diverse no', () => {
-    const colonne = [titolo, ...tabella([['ALTRA TABELLA'], ['', 'Rossi', 'BIANCHI', 'Verdi'], ['Lunedì 2', 'G', 'GSP', 'N'], ['Martedì 3', 'NSP', '', 'N'], ['Mercoledì 4', 'eco', 'smo', 'op']], 2)]
-    expect(leggiTurni(colonne, ['Rossi']).turni.map((t) => [t.giorno, t.colleghi])).toEqual([['2026-11-02', ['Bianchi']], ['2026-11-03', ['Verdi']], ['2026-11-04', undefined]])
+  it('guardie: tra i colleghi solo chi è in triage nello stesso orario', () => {
+    const colonne = [titolo, ...tabella([['ALTRA TABELLA'], ['', 'Rossi', 'BIANCHI', 'Verdi'], ['Lunedì 2', 'G', 'GSP', 'G'], ['Martedì 3', 'NSP', 'G', 'N'], ['Mercoledì 4', 'eco', 'smo', 'op'], ['Giovedì 5', 'N', 'NSP', 'G']], 2)]
+    expect(leggiTurni(colonne, ['Rossi']).turni.map((t) => [t.giorno, t.colleghi])).toEqual([
+      ['2026-11-02', ['Verdi']], ['2026-11-03', ['Verdi']], ['2026-11-04', undefined], ['2026-11-05', undefined],
+    ])
+  })
 
+  it('griglia: insieme solo nella stessa parte della giornata', () => {
     const pezzo = (testo: string, x: number, y: number): PezzoTesto => ({ testo, x, y, larghezza: testo.length * 5, pagina: 1 })
     const casella = (giorno: number, n = 0) => 248 + 54 * (giorno - 1) + 18 * n
     const griglia = [
       pezzo('novembre 2026', 148, 143), ...[1, 2, 3, 4, 5, 6].map((g) => pezzo(`${g}L`, casella(g) + 22, 143)),
-      pezzo('Bianchi', 170, 174), pezzo('ROS', casella(1), 174), pezzo('eco', casella(2), 174), pezzo('F', casella(3), 174),
-      pezzo('Rossi', 170, 190), pezzo('II anno', 60, 190), pezzo('R', casella(1), 190), pezzo('op', casella(2), 190), pezzo('F', casella(3), 190), pezzo('N', casella(4), 190),
-      pezzo('VERDI', 170, 206), pezzo('R', casella(1, 1), 206), pezzo('op', casella(2), 206), pezzo('NSP', casella(4), 206),
+      // Bianchi: eco di mattina, reparto tutto il giorno, op di pomeriggio, sala parto di notte.
+      pezzo('Bianchi', 170, 174), pezzo('eco', casella(1), 174), ...[0, 1, 2].map((n) => pezzo('ROS', casella(2, n), 174)), pezzo('op', casella(3, 1), 174), pezzo('NSP', casella(4), 174), pezzo('F', casella(5), 174),
+      pezzo('Rossi', 170, 190), pezzo('II anno', 60, 190), pezzo('eco', casella(1), 190), pezzo('R', casella(2, 1), 190), pezzo('op', casella(3), 190), pezzo('N', casella(4), 190), pezzo('F', casella(5), 190),
+      pezzo('VERDI', 170, 206), pezzo('eco', casella(1, 1), 206), pezzo('R', casella(2), 206), pezzo('op', casella(3), 206), pezzo('N', casella(4), 206), pezzo('N', casella(4, 1), 206),
     ]
-    expect(leggiTurni(griglia, ['Rossi']).turni.map((t) => [t.giorno, t.sigla, t.colleghi])).toEqual([
-      ['2026-11-01', 'R', ['Bianchi', 'Verdi']], ['2026-11-02', 'op', ['Verdi']], ['2026-11-03', 'F', undefined], ['2026-11-04', 'N', ['Verdi']],
+    expect(leggiTurni(griglia, ['Rossi']).turni.map((t) => [t.giorno, t.sigla, t.fascia, t.colleghi])).toEqual([
+      ['2026-11-01', 'eco', 'M', ['Bianchi']], ['2026-11-02', 'R', 'P', ['Bianchi']], ['2026-11-03', 'op', 'M', ['Verdi']],
+      ['2026-11-04', 'N', undefined, ['Verdi']], ['2026-11-05', 'F', undefined, undefined],
+    ])
+  })
+
+  it('Excel: una casella unita vale per tutte le parti del giorno che copre', async () => {
+    const { pezziDaCelle } = await import('../src/moduli/turni/leggiExcel')
+    const c = (riga: number, colonna: number, testo: string, colonne = 1) => ({ riga, colonna, testo, colonne })
+    const pezzi = pezziDaCelle('Novembre 2026', 1, [...[1, 2, 3, 4, 5].map((n) => c(1, 2 + 3 * (n - 1), `${n}L`, 3)),
+      c(2, 1, 'Rossi'), c(2, 2, 'eco', 3), c(2, 5, 'eco'), c(2, 9, 'eco'),
+      c(3, 1, 'Bianchi'), c(3, 3, 'eco'), c(3, 6, 'eco'), c(3, 8, 'eco', 2)])
+    expect(leggiTurni(pezzi, ['Rossi']).turni.map((t) => [t.giorno, t.fascia, t.colleghi])).toEqual([
+      ['2026-11-01', undefined, ['Bianchi']], ['2026-11-02', 'M', undefined], ['2026-11-03', 'P', ['Bianchi']],
     ])
   })
 

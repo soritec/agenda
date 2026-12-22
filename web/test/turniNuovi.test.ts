@@ -4,6 +4,7 @@ import { giorniMalattia, turniFatti } from '../src/moduli/turni/malattia'
 import { scambiaNelGiorno } from '../src/moduli/turni/ordineGiorno'
 import { intervallo, intervalloTuttoIlGiorno } from '../src/moduli/turni/orari'
 import { calcolaRiepilogo } from '../src/moduli/turni/riepilogo'
+import { sediProposte } from '../src/moduli/turni/sedi'
 import { smontiDaCreare } from '../src/moduli/turni/smonto'
 import { classeSigla, datiDa, elencoNomi, fasceDelGiorno, nomiUsati, sedeEffettiva, testoAlPassaggio, turniPerGiorno } from '../src/moduli/turni/supporto'
 import { conPosizioneIndicativa, impegniTra } from '../src/moduli/agenda/impegni'
@@ -40,6 +41,14 @@ describe('turni AMT', () => {
   it('entrano nel budget come da incassare finché non sono pagati', () => {
     const v = vociDelMese({ categorie: [], movimenti: [], ricorrenti: [], turni }, '2026-12')
     expect(v.map((x) => [x.titolo, x.importoCent, x.daIncassare])).toEqual([['Turno AMT', 24000, true]])
+  })
+})
+
+describe('sede dei turni AMT', () => {
+  it('propone prima quelle già usate nei turni AMT', () => {
+    const sede = (id: string) => ({ ...base, id, nome: `Sede ${id}` })
+    const t = [conOra('a', 1, 8, 14, { tipo: 'amt', sedeId: 'c' }), conOra('b', 2, 8, 14, { tipo: 'amt', sedeId: 'b' }), conOra('d', 3, 8, 14, { sedeId: 'a' })]
+    expect(sediProposte(['a', 'b', 'c'].map(sede), t, [])).toEqual(['Sede b', 'Sede c', 'Sede a'])
   })
 })
 
@@ -87,6 +96,7 @@ describe('colleghi', () => {
   it('testo al passaggio del cursore e nomi già usati', () => {
     expect(testoAlPassaggio({ strutturato: 'Rossi', specializzandi: 'Bianchi, Verdi', note: 'portare camice' })).toBe('Strutturato: Rossi\nSpecializzandi: Bianchi, Verdi\nNota: portare camice')
     expect(testoAlPassaggio({ note: 'solo nota' })).toBe('solo nota')
+    expect(testoAlPassaggio({ note: 'badge' }, 'Sede A')).toBe('Sede: Sede A\nNota: badge')
     expect(testoAlPassaggio({})).toBeUndefined()
     expect(elencoNomi('Bianchi, bianchi; Verdi ')).toEqual(['Bianchi', 'Verdi'])
     expect(nomiUsati([intero('a', 1, { specializzandi: 'Verdi' }), intero('b', 2, { specializzandi: 'Bianchi, Neri' })], 'specializzandi')).toEqual(['Bianchi', 'Neri', 'Verdi'])

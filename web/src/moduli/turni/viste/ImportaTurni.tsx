@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { giornoDaChiave, perId, turniPerGiorno } from '../supporto'
+import { elencoNomi, giornoDaChiave, nomiUsati, perId, turniPerGiorno } from '../supporto'
 import * as F from '../../../nucleo/formati'
 import { istante } from '../../../nucleo/calendario'
 import { contenutoAllegato } from '../../../dati/allegati'
@@ -14,6 +14,7 @@ import { pezziDelExcel } from '../leggiExcel'
 import { pezziDelPdf } from '../leggiPdf'
 import { intervallo, intervalloTuttoIlGiorno } from '../orari'
 import { conOrariFissi } from '../senzaOrari'
+import { CampoNomi } from './CampoNomi'
 import { aggiungiSmonti, eliminaTurno } from '../smonto'
 import { TITOLI_GIORNATA } from '../tipi'
 
@@ -22,7 +23,7 @@ const CATALOGO = 'catalogo:'
 /** Valore della scelta per una giornata senza turno (riposo, ferie). */
 const GIORNATA = 'giornata:'
 
-interface Proposta extends TurnoLetto { modelloId?: string; scelto: boolean; giaPresente: boolean; allegatoId: string; /** Turno già nel calendario a cui mancano i colleghi trovati nel file. */ daCompletare?: string }
+interface Proposta extends TurnoLetto { modelloId?: string; scelto: boolean; giaPresente: boolean; allegatoId: string; /** Colleghi da salvare, come li ha confermati o corretti l'utente. */ nomi: string; /** Turno già nel calendario, con i colleghi che ha ora. */ esistenteId?: string; nomiSalvati?: string }
 
 /**
  * Legge i propri turni da un file dei turni (PDF o Excel) e li mostra per la conferma: niente viene salvato
@@ -72,7 +73,7 @@ export function ImportaTurni({ allegati, onChiudi }: { allegati: Allegato[]; onC
     for (const f of perFile) for (const t of f.turni) {
       const k = `${t.giorno}|${t.sigla.toLowerCase()}`
       const prima = unici.get(k)
-      unici.set(k, prima ? { ...prima, colleghi: unisciColleghi(prima.colleghi, t.colleghi) } : { ...t, allegatoId: f.allegato.id })
+      unici.set(k, prima ? { ...prima, colleghi: unisciColleghi(prima.colleghi, t.colleghi), fascia: prima.fascia ?? t.fascia } : { ...t, allegatoId: f.allegato.id })
     }
     return {
       mesi: [...new Set(perFile.flatMap((f) => (f.mese ? [f.mese] : [])))].sort(),
@@ -88,7 +89,7 @@ export function ImportaTurni({ allegati, onChiudi }: { allegati: Allegato[]; onC
     setProposte(letti.turni.map((t) => {
       if (t.giornata) {
         const giaPresente = giorniOccupati.has(t.giorno)
-        return { ...t, modelloId: `${GIORNATA}${t.giornata}`, scelto: !giaPresente, giaPresente }
+        return { ...t, modelloId: `${GIORNATA}${t.giornata}`, scelto: !giaPresente, giaPresente, nomi: '' }
       }
       const modello = modelloPerSigla(t.sigla, modelli.filter((m) => m.tipo !== 'amt'))
       // Sigla della scuola non ancora tra i turni tipo: si crea insieme ai turni.
@@ -97,7 +98,7 @@ export function ImportaTurni({ allegati, onChiudi }: { allegati: Allegato[]; onC
       const delGiorno = perGiorno.get(t.giorno) ?? []
       const giaPresente = delGiorno.some((x) => (modello ? x.modelloId === modello.id : !dalCatalogo))
       const esistente = modello && delGiorno.find((x) => x.modelloId === modello.id)
-      return { ...t, modelloId, scelto: !!modelloId && !giaPresente, giaPresente, daCompletare: t.colleghi && esistente && !esistente.specializzandi ? esistente.id : undefined }
+      return { ...t, modelloId, scelto: !!modelloId && !giaPresente, giaPresente, nomi: esistente?.specializzandi ?? t.colleghi?.join(', ') ?? '', esistenteId: esistente?.id, nomiSalvati: esistente?.specializzandi }
     }))
     // Le proposte si ricalcolano solo quando cambia il file letto, non a ogni salvataggio.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -108,14 +109,19 @@ export function ImportaTurni({ allegati, onChiudi }: { allegati: Allegato[]; onC
   const daAggiungere = (proposte ?? []).filter((p) => p.scelto && p.modelloId)
   const cambia = (i: number, m: Partial<Proposta>) => setProposte((ps) => ps?.map((p, j) => (j === i ? { ...p, ...m } : p)))
 
-  /** Turni inseriti in precedenza: si aggiungono solo i nomi, il resto non cambia. */
-  const daCompletare = (proposte ?? []).filter((p) => p.daCompletare)
+  const nomiPuliti = (testo: string) => elencoNomi(testo).join(', ')
+  const nomiProposti = useMemo(() => [...new Set([...nomiUsati(turni ?? [], 'specializzandi'), ...(letti?.turni ?? []).flatMap((t) => t.colleghi ?? [])])], [turni, letti])
+  /** Turni inseriti in precedenza: si salvano solo i nomi, il resto non cambia. */
+  const daCompletare = (proposte ?? []).filter((p) => p.esistenteId && nomiPuliti(p.nomi) !== nomiPuliti(p.nomiSalvati ?? ''))
   async function completa() {
     const mappaTurni = perId(turni)
-    const prima = daCompletare.flatMap((p) => { const t = mappaTurni.get(p.daCompletare!); return t && !t.specializzandi ? [{ t, nomi: p.colleghi!.join(', ') }] : [] })
+    const prima = daCompletare.flatMap((p) => { const t = mappaTurni.get(p.esistenteId!); return t ? [{ t, nomi: nomiPuliti(p.nomi) || undefined }] : [] })
     await salvaTanti('turni', prima.map(({ t, nomi }) => ({ ...t, specializzandi: nomi })))
-    setProposte((ps) => ps?.map((p) => ({ ...p, daCompletare: undefined })))
-    mostraAvviso(`Colleghi aggiunti a ${prima.length === 1 ? '1 turno' : `${prima.length} turni`}`, () => void salvaTanti('turni', prima.map((x) => x.t)))
+    setProposte((ps) => ps?.map((p) => (p.esistenteId ? { ...p, nomiSalvati: nomiPuliti(p.nomi) } : p)))
+    mostraAvviso(`Colleghi salvati in ${prima.length === 1 ? '1 turno' : `${prima.length} turni`}`, () => {
+      setProposte((ps) => ps?.map((p) => { const x = prima.find((y) => y.t.id === p.esistenteId); return x ? { ...p, nomiSalvati: x.t.specializzandi } : p }))
+      void salvaTanti('turni', prima.map((x) => x.t))
+    })
   }
 
   async function aggiungi() {
@@ -141,7 +147,9 @@ export function ImportaTurni({ allegati, onChiudi }: { allegati: Allegato[]; onC
       if (!m) continue
       const g = giornoDaChiave(p.giorno)!
       const orari = m.tuttoIlGiorno ? intervalloTuttoIlGiorno(g) : intervallo(g, m.minutoInizio, m.minutoFine)
-      creati.push(await salva('turni', { ...orari, tipo: m.tipo, tuttoIlGiorno: m.tuttoIlGiorno, stato: 'pianificato', sedeId: m.sedeId, modelloId: m.id, specializzandi: p.colleghi?.join(', '), origine: 'importato', importazioneId: p.allegatoId }))
+      creati.push(await salva('turni', { ...orari, tipo: m.tipo, tuttoIlGiorno: m.tuttoIlGiorno, stato: 'pianificato', sedeId: m.sedeId, modelloId: m.id, specializzandi: nomiPuliti(p.nomi) || undefined,
+        // Mattina prima, pomeriggio dopo: così è già giusto anche nel calendario e in stampa.
+        ordine: m.tuttoIlGiorno && p.fascia ? (p.fascia === 'M' ? 0 : 1) : undefined, origine: 'importato', importazioneId: p.allegatoId }))
     }
     await aggiungiSmonti(creati)
     setSalvando(false)
@@ -174,29 +182,38 @@ export function ImportaTurni({ allegati, onChiudi }: { allegati: Allegato[]; onC
           proposte.length === 0
             ? <div className="vuoto">Nessun turno trovato a nome "{nomeSalvato}" ({nomeMesi}).</div>
             : <>
-              <span className="secondario piccolo">Trovati {proposte.length} turni ({nomeMesi}). Controlla e tocca Aggiungi: niente viene salvato prima. I nomi con "insieme a" sono ricavati dal file: li puoi correggere aprendo il turno.</span>
+              <span className="secondario piccolo">Trovati {proposte.length} turni ({nomeMesi}). Controlla e tocca Aggiungi: niente viene salvato prima. In "Insieme a" trovi i colleghi letti dal file: se vanno bene lasciali, altrimenti correggili o cancellali.</span>
               {daCompletare.length > 0 && (
                 <button type="button" className="pulsante" onClick={() => void completa()}>
-                  Aggiungi i colleghi ai turni già nel calendario ({daCompletare.length})
+                  Salva i colleghi nei turni già nel calendario ({daCompletare.length})
                 </button>
               )}
               <div className="lista">
                 {proposte.map((p, i) => {
                   const g = giornoDaChiave(p.giorno)!
                   return (
-                    <label key={`${p.giorno}-${p.sigla}`} className="riga" style={{ opacity: p.scelto ? 1 : 0.55 }}>
+                    <div key={`${p.giorno}-${p.sigla}`} className="riga riga-importa">
+                      <label className="testa-importa" style={{ opacity: p.scelto ? 1 : 0.55 }}>
                       <input type="checkbox" checked={p.scelto} disabled={!p.modelloId} onChange={(e) => cambia(i, { scelto: e.target.checked })} />
                       <span className="crescente">
                         <span style={{ fontWeight: 600 }}>{F.dataBreve(istante(g.anno, g.mese, g.giorno, 12))}</span>
-                        <span className="secondario piccolo">{p.sigla}{p.nelFile ? ` · nel file ${p.nelFile}` : p.colonna ? ` · colonna "${p.colonna}"` : ''}{p.giaPresente ? ' · già nel calendario' : ''}</span>
-                        {p.colleghi && <span className="secondario piccolo">insieme a {p.colleghi.join(', ')}</span>}
+                        <span className="secondario piccolo">{p.sigla}{p.nelFile ? ` · nel file ${p.nelFile}` : p.colonna ? ` · colonna "${p.colonna}"` : ''}{p.fascia ? ` · ${p.fascia === 'M' ? 'mattina' : 'pomeriggio'}` : ''}{p.giaPresente ? ' · già nel calendario' : ''}</span>
                       </span>
                       {p.giornata ? <span className="secondario piccolo">{TITOLI_GIORNATA[p.giornata]}</span> : <select value={p.modelloId ?? ''} onChange={(e) => cambia(i, { modelloId: e.target.value || undefined, scelto: !!e.target.value })} style={{ maxWidth: 190 }}>
                         <option value="">Scegli il turno…</option>
                         {ordinati.map((m) => <option key={m.id} value={m.id}>{m.sigla} · {m.nome}</option>)}
                         {p.modelloId?.startsWith(CATALOGO) && (() => { const v = modelloPerSigla(p.modelloId.slice(CATALOGO.length), CATALOGO_SCUOLA)!; return <option value={p.modelloId}>{v.sigla} · {v.nome} (nuovo)</option> })()}
                       </select>}
-                    </label>
+                      </label>
+                      {!p.giornata && (p.scelto || p.esistenteId) && (
+                        <div className="insieme-a">
+                          <CampoNomi etichetta="Insieme a" piu valore={p.nomi} proposte={nomiProposti} onCambia={(nomi) => cambia(i, { nomi })} />
+                          {p.esistenteId && p.colleghi && nomiPuliti(p.nomi) !== p.colleghi.join(', ') && (
+                            <button type="button" className="link piccolo" onClick={() => cambia(i, { nomi: p.colleghi!.join(', ') })}>Usa i nomi del file: {p.colleghi.join(', ')}</button>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   )
                 })}
               </div>

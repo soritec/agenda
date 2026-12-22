@@ -9,6 +9,7 @@ import { Avviso, Campo, mostraAvviso, NotaPrivacy } from '../../../interfaccia/c
 import { parametroMese, vai } from '../../../interfaccia/navigazione'
 import { avvisi as calcolaAvvisi } from '../controlli'
 import { giorniMalattia, saltato } from '../malattia'
+import { sedeDaNome, sediProposte } from '../sedi'
 import { CampoNomi } from './CampoNomi'
 import { DoveComeQuando } from '../../specializzazione/viste/Indicazioni'
 import { intervallo, intervalloTuttoIlGiorno } from '../orari'
@@ -28,6 +29,8 @@ interface Bozza {
   tipo: string
   stato: Turno['stato']
   sedeId: string
+  /** Turni AMT: la sede si scrive, invece di sceglierla dall'elenco. */
+  sedeAmt?: string
   ore: string
   compenso: string
   note: string
@@ -102,6 +105,7 @@ export function DettaglioTurno({ id }: { id: string }) {
   const mese = componenti(turno.inizio)
   const indietro = `/turni?mese=${parametroMese(mese.anno, mese.mese)}`
   const tipiDisponibili = TIPI_TURNO
+  const nomeSede = (id: string) => (sedi ?? []).find((s) => s.id === id)?.nome ?? ''
   const aggiorna = (modifiche: Partial<Bozza>) => setBozza({ ...bozza, ...modifiche })
   /** Togliendo "tutto il giorno" si parte dagli orari del turno tipo, non da mezzanotte. */
   const orariProposti = (tuttoIlGiorno: boolean) => {
@@ -113,7 +117,7 @@ export function DettaglioTurno({ id }: { id: string }) {
     if (!turno || !bozza || !orari || !valido) return
     const salvato = await salva('turni', {
       ...turno, ...orari, tuttoIlGiorno: bozza.tuttoIlGiorno || undefined, tipo: bozza.tipo, stato: bozza.stato,
-      sedeId: bozza.sedeId || undefined,
+      sedeId: bozza.tipo === 'amt' ? await sedeDaNome(bozza.sedeAmt ?? nomeSede(bozza.sedeId)) : bozza.sedeId || undefined,
       minutiManuali: minutiManuali ?? undefined, compensoCent: compensoCent ?? undefined, note: bozza.note.trim() || undefined,
       strutturato: bozza.strutturato.trim() || undefined, specializzandi: elencoNomi(bozza.specializzandi).join(', ') || undefined,
     })
@@ -167,6 +171,9 @@ export function DettaglioTurno({ id }: { id: string }) {
             </select>
           </Campo>
         </div>
+        {bozza.tipo === 'amt' ? (
+          <CampoNomi etichetta="Sede di questo giorno" esempio="Scrivi o scegli la sede" valore={bozza.sedeAmt ?? nomeSede(bozza.sedeId)} proposte={sediProposte(sedi ?? [], turni ?? [], modelli ?? [])} onCambia={(sedeAmt) => aggiorna({ sedeAmt })} />
+        ) : (
         <div className="campi-affiancati">
           <Campo etichetta="Sede">
             <select value={bozza.sedeId} onChange={(e) => aggiorna({ sedeId: e.target.value })}>
@@ -178,6 +185,7 @@ export function DettaglioTurno({ id }: { id: string }) {
             </select>
           </Campo>
         </div>
+        )}
         <div className="campi-affiancati">
           <Campo etichetta="Ore (a mano, facoltativo)">
             <input inputMode="decimal" placeholder={minutiOrari !== undefined ? `${F.durata(minutiOrari)} dagli orari` : ''} value={bozza.ore} onChange={(e) => aggiorna({ ore: e.target.value })} />

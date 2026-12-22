@@ -7,6 +7,8 @@ import type { ModelloTurno } from '../../../dati/modello'
 import { Avviso, Foglio, mostraAvviso } from '../../../interfaccia/componenti'
 import { IconaAvanti, IconaIndietro } from '../../../interfaccia/icone'
 import { avvisi } from '../controlli'
+import { sedeDaNome, sediProposte } from '../sedi'
+import { CampoNomi } from './CampoNomi'
 import { aggiungiSmonti, eliminaTurno, segnaGiornate, togliGiornata } from '../smonto'
 import { intervallo, intervalloTuttoIlGiorno } from '../orari'
 import { TIPI_GIORNATA, TIPI_TURNO, TITOLI_GIORNATA, TITOLI_TIPO_TURNO, tipoGiornataDa, tipoTurnoDa, type TipoGiornata, type TipoTurno } from '../tipi'
@@ -24,7 +26,12 @@ export function GiornoRapido({ giorno, onCambia, onChiudi }: { giorno: string | 
   const turni = useCollezione('turni')
   const modelli = useCollezione('modelliTurno')
   const giornate = useCollezione('ferie')
+  const sedi = useCollezione('sedi')
   const [filtro, setFiltro] = useState('')
+  /** Turno AMT scelto: prima di aggiungerlo si chiede la sede di quel giorno. */
+  const [amt, setAmt] = useState<{ modello: ModelloTurno; giorno: string; sede: string }>()
+  const [salvando, setSalvando] = useState(false)
+  const proposteSedi = useMemo(() => sediProposte(sedi ?? [], turni ?? [], modelli ?? []), [sedi, turni, modelli])
   const g = giorno ? giornoDaChiave(giorno) : undefined
 
   const mappaModelli = useMemo(() => perId(modelli), [modelli])
@@ -46,11 +53,17 @@ export function GiornoRapido({ giorno, onCambia, onChiudi }: { giorno: string | 
   if (!g || !giorno) return <Foglio aperto={false} titolo="" onChiudi={onChiudi}>{null}</Foglio>
   const mezzogiorno = istante(g.anno, g.mese, g.giorno, 12)
 
-  async function aggiungi(m: ModelloTurno) {
+  async function aggiungiAmt() {
+    if (!amt || salvando) return
+    setSalvando(true)
+    try { await aggiungi(amt.modello, await sedeDaNome(amt.sede)); setAmt(undefined) } finally { setSalvando(false) }
+  }
+
+  async function aggiungi(m: ModelloTurno, sedeId = m.sedeId) {
     if (!g) return
     const orari = m.tuttoIlGiorno ? intervalloTuttoIlGiorno(g) : intervallo(g, m.minutoInizio, m.minutoFine)
     const nuovo = await salva('turni', {
-      ...orari, tipo: m.tipo, tuttoIlGiorno: m.tuttoIlGiorno, stato: 'pianificato', sedeId: m.sedeId, modelloId: m.id, origine: 'manuale',
+      ...orari, tipo: m.tipo, tuttoIlGiorno: m.tuttoIlGiorno, stato: 'pianificato', sedeId, modelloId: m.id, origine: 'manuale',
     })
     await aggiungiSmonti([nuovo])
     mostraAvviso(`Aggiunto: ${m.nome} · ${F.dataBreve(mezzogiorno)}`, () => void eliminaTurno(nuovo.id))
@@ -97,6 +110,7 @@ export function GiornoRapido({ giorno, onCambia, onChiudi }: { giorno: string | 
                     <span className="crescente">
                       <span style={{ fontWeight: 500 }}>{nome}</span>
                       <span className="secondario piccolo numeri">{malato ? 'Non fatto per malattia' : t.tuttoIlGiorno ? 'Tutto il giorno' : `${F.ora(t.inizio)} – ${F.ora(t.fine)}`}</span>
+                      {tipoTurnoDa(t.tipo) === 'amt' && <span className="secondario piccolo">{(sedi ?? []).find((s) => s.id === t.sedeId)?.nome ?? 'Sede da scrivere: tocca per aprire'}</span>}
                       {testoColleghi(t) && <span className="secondario piccolo" style={{ whiteSpace: 'pre-line' }}>{testoColleghi(t)}</span>}
                     </span>
                   </a>
@@ -134,7 +148,9 @@ export function GiornoRapido({ giorno, onCambia, onChiudi }: { giorno: string | 
             <span className="secondario piccolo">{TITOLI_TIPO_TURNO[tipo]}</span>
             <div className="scelte-rapide">
               {voci.map((m) => (
-                <button key={m.id} type="button" className="scelta-rapida" onClick={() => void aggiungi(m)}>
+                <button key={m.id} type="button" className="scelta-rapida" aria-pressed={tipo === 'amt' ? amt?.modello.id === m.id && amt.giorno === giorno : undefined}
+                  style={amt?.modello.id === m.id && amt.giorno === giorno ? { borderColor: 'var(--primario)' } : undefined}
+                  onClick={() => (tipo === 'amt' ? setAmt({ modello: m, giorno, sede: (sedi ?? []).find((s) => s.id === m.sedeId)?.nome ?? '' }) : void aggiungi(m))}>
                   <span className={classeSigla(m.tipo, m.colore)} style={{ minWidth: 34 }}>{m.sigla}</span>
                   <span className="nome">
                     {m.nome}
@@ -143,6 +159,15 @@ export function GiornoRapido({ giorno, onCambia, onChiudi }: { giorno: string | 
                 </button>
               ))}
             </div>
+            {tipo === 'amt' && amt && amt.giorno === giorno && (
+              <form className="scheda modulo" onSubmit={(e) => { e.preventDefault(); void aggiungiAmt() }}>
+                <CampoNomi etichetta={`${amt.modello.nome}: sede di questo giorno`} esempio="Scrivi o scegli la sede" valore={amt.sede} proposte={proposteSedi} onCambia={(sede) => setAmt({ ...amt, sede })} />
+                <div className="riga-azioni">
+                  <button type="submit" className="pulsante primario" disabled={salvando}>{amt.sede.trim() ? 'Aggiungi' : 'Aggiungi senza sede'}</button>
+                  <button type="button" className="pulsante" onClick={() => setAmt(undefined)}>Annulla</button>
+                </div>
+              </form>
+            )}
           </div>
         ))}
 

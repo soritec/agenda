@@ -224,14 +224,15 @@ export function VistaTurni({ anno, mese }: { anno: number; mese: number }) {
                       )}
                       {delGiorno.map((t) => {
                         const nome = titoloTurno(t, mappaModelli)
+                        const alPassaggio = testoAlPassaggio(t, tipoTurnoDa(t.tipo) === 'amt' ? mappaSedi.get(t.sedeId ?? '')?.nome : undefined)
                         return (
                           <span key={t.id} className="turno-mini">
                             <span className="riga-turno">
                               <a className={`${classeSigla(t.tipo, coloreDi(t, mappaModelli))} barra-turno${malattia.has(k) ? ' saltato' : ''}`} style={{ width: larghezzaTurno(t) }} href={`#/turni/${t.id}`}
-                                data-elemento={t.id} data-nota={modifica ? undefined : testoAlPassaggio(t)}
+                                data-elemento={t.id} data-nota={modifica ? undefined : alPassaggio}
                                 {...pressione.gestori(`${k}|${t.id}`, { turno: t })}
                                 onClick={(e) => { if (pressione.eraPressione() || modifica) e.preventDefault() }}
-                                aria-label={`${nome}, ${t.tuttoIlGiorno ? 'tutto il giorno' : `${F.ora(t.inizio)}–${F.ora(t.fine)}`}${testoAlPassaggio(t) ? `. ${testoAlPassaggio(t)}` : ''}${malattia.has(k) ? '. Non fatto per malattia' : ''}. Tieni premuto per eliminare`}>
+                                aria-label={`${nome}, ${t.tuttoIlGiorno ? 'tutto il giorno' : `${F.ora(t.inizio)}–${F.ora(t.fine)}`}${alPassaggio ? `. ${alPassaggio}` : ''}${malattia.has(k) ? '. Non fatto per malattia' : ''}. Tieni premuto per eliminare`}>
                                 {siglaTurno(t, mappaModelli)}
                                 {t.note && !modifica && <span className="ha-nota" />}
                               </a>
