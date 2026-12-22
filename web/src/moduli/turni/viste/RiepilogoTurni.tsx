@@ -6,7 +6,7 @@ import { useCollezione, useImpostazioni } from '../../../dati/hooks'
 import { blobCSV, type TabellaExport } from '../../../export/csv'
 import { IconaAvanti, IconaIndietro } from '../../../interfaccia/icone'
 import { parametroMese } from '../../../interfaccia/navigazione'
-import { compensoDi } from '../amt'
+import { compensoDi, tariffaPerIConti } from '../amt'
 import { giorniMalattia, saltato, turniFatti } from '../malattia'
 import { calcolaRiepilogo } from '../riepilogo'
 import { minuti, TITOLI_TIPO_TURNO, tipoTurnoDa, type TipoTurno } from '../tipi'
@@ -25,10 +25,11 @@ export function RiepilogoTurni({ anno, mese }: { anno: number; mese: number }) {
   const mappaSedi = useMemo(() => perId(sedi), [sedi])
   const mappaModelli = useMemo(() => perId(modelli), [modelli])
   const sabatoFestivo = impostazioni?.sabatoFestivo
-  const tariffaAmtCent = impostazioni?.tariffaAmtCent
+  const tariffaAmtCent = tariffaPerIConti(impostazioni)
+  const tariffaAmtLordaCent = impostazioni?.tariffaAmtLordaCent
   const riepilogo = useMemo(
-    () => (impostazioni && turni ? calcolaRiepilogo(turniFatti(turni, malattia).map((t) => datiConSede(t, assegnazioni)), anno, mese, { sabatoFestivo, tariffaAmtCent }) : undefined),
-    [impostazioni, sabatoFestivo, tariffaAmtCent, turni, malattia, assegnazioni, anno, mese],
+    () => (impostazioni && turni ? calcolaRiepilogo(turniFatti(turni, malattia).map((t) => datiConSede(t, assegnazioni)), anno, mese, { sabatoFestivo, tariffaAmtCent, tariffaAmtLordaCent }) : undefined),
+    [impostazioni, sabatoFestivo, tariffaAmtCent, tariffaAmtLordaCent, turni, malattia, assegnazioni, anno, mese],
   )
 
   if (!riepilogo || !turni) return null
@@ -135,7 +136,8 @@ export function RiepilogoTurni({ anno, mese }: { anno: number; mese: number }) {
       {riepilogo.turniAmt > 0 && (
         <section className="scheda">
           <div className="secondario piccolo">Turni AMT, contati a parte</div>
-          <div className="numeri" style={{ fontSize: 22, fontWeight: 600 }}>{riepilogo.turniAmt === 1 ? '1 turno' : `${riepilogo.turniAmt} turni`} · {F.durata(riepilogo.minutiAmt)}{riepilogo.compensoAmtCent > 0 ? ` · ${F.importo(riepilogo.compensoAmtCent)}` : ''}</div>
+          <div className="numeri" style={{ fontSize: 22, fontWeight: 600 }}>{riepilogo.turniAmt === 1 ? '1 turno' : `${riepilogo.turniAmt} turni`} · {F.durata(riepilogo.minutiAmt)}{riepilogo.compensoAmtCent > 0 ? ` · ${F.importo(riepilogo.compensoAmtCent)}${impostazioni?.tariffaAmtCent ? ' netti' : tariffaAmtLordaCent ? ' lordi' : ''}` : ''}</div>
+          {impostazioni?.tariffaAmtCent && riepilogo.lordoAmtCent > 0 ? <div className="secondario piccolo numeri">{F.importo(riepilogo.lordoAmtCent)} lordi</div> : null}
         </section>
       )}
 

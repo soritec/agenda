@@ -1378,3 +1378,9 @@ body.trascinando, body.trascinando * { cursor: grabbing !important; -webkit-user
 .extra-amt { display: inline-flex; align-items: center; gap: 7px; margin-left: auto; padding: 6px 12px; border-radius: 999px; background: var(--ferie); color: var(--ferie-testo); font-size: 13px; text-decoration: none; }
 .extra-amt strong { font-weight: 600; }
 @media (max-width: 700px) { .extra-amt { margin-left: 0; font-size: 12px; padding: 5px 10px; } }
+/* Sede dei turni AMT con un tocco */
+.scelta-sede { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.sedi-rapide { display: flex; flex-wrap: wrap; gap: 8px; }
+.sedi-rapide .pulsante[aria-pressed='true'] { border-color: var(--primario); box-shadow: inset 0 0 0 1px var(--primario); }
+.sede-nuova { display: flex; gap: 8px; }
+.sede-nuova input { flex: 1; min-width: 0; min-height: 44px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--linea-forte); background: var(--superficie); color: var(--testo); font-size: 16px; }

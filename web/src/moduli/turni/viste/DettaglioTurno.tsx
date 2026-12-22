@@ -8,7 +8,7 @@ import type { Turno } from '../../../dati/modello'
 import { Avviso, Campo, mostraAvviso, NotaPrivacy } from '../../../interfaccia/componenti'
 import { parametroMese, vai } from '../../../interfaccia/navigazione'
 import { avvisi as calcolaAvvisi } from '../controlli'
-import { compensoDi } from '../amt'
+import { compensoDi, lordoDi, tariffaPerIConti } from '../amt'
 import { giorniMalattia, saltato } from '../malattia'
 import { sedeDaNome, sediProposte } from '../sedi'
 import { CampoNomi } from './CampoNomi'
@@ -58,7 +58,8 @@ export function DettaglioTurno({ id }: { id: string }) {
   const sedi = useCollezione('sedi')
   const assegnazioni = useCollezione('assegnazioni')
   const giornate = useCollezione('ferie')
-  const tariffaAmt = useImpostazioni()?.tariffaAmtCent
+  const impostazioni = useImpostazioni()
+  const tariffaAmt = tariffaPerIConti(impostazioni)
   const turno = turni?.find((t) => t.id === id)
   const [bozza, setBozza] = useState<Bozza>()
 
@@ -118,6 +119,7 @@ export function DettaglioTurno({ id }: { id: string }) {
   /** Turni AMT: compenso calcolato con la tariffa, usato se il campo resta vuoto. */
   const daCalcolare = orari ? { ...orari, tipo: bozza.tipo, tuttoIlGiorno: bozza.tuttoIlGiorno, minutiManuali: minutiManuali ?? undefined } : undefined
   const compensoCalcolato = daCalcolare && compensoDi(daCalcolare, tariffaAmt)
+  const lordoCalcolato = daCalcolare && impostazioni?.tariffaAmtCent ? lordoDi(daCalcolare, impostazioni.tariffaAmtLordaCent) : undefined
 
   async function conferma() {
     if (!turno || !bozza || !orari || !valido) return
@@ -203,7 +205,7 @@ export function DettaglioTurno({ id }: { id: string }) {
         {bozza.tipo === 'amt' && compensoCent === undefined && (
           <span className="secondario piccolo">
             {!tariffaAmt ? <>Per calcolare il compenso scrivi la tariffa oraria in <a href="#/turni/impostazioni">Turni tipo e sedi</a>.</>
-              : compensoCalcolato && daCalcolare ? `Compenso calcolato: ${F.durata(minuti({ ...datiDa(turno), ...daCalcolare, tipo: 'amt' }))} × ${F.importo(tariffaAmt)} = ${F.importo(compensoCalcolato)}. Se scrivi un importo, vale quello.`
+              : compensoCalcolato && daCalcolare ? `Compenso calcolato: ${F.durata(minuti({ ...datiDa(turno), ...daCalcolare, tipo: 'amt' }))} × ${F.importo(tariffaAmt)} = ${F.importo(compensoCalcolato)}${impostazioni?.tariffaAmtCent ? ' netti' : ' lordi'}${lordoCalcolato ? ` (${F.importo(lordoCalcolato)} lordi)` : ''}. Se scrivi un importo, vale quello.`
                 : 'Il compenso si calcola quando scrivi gli orari o le ore.'}
           </span>
         )}

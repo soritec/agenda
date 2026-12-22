@@ -5,6 +5,7 @@ import { istante } from '../../../nucleo/calendario'
 import * as F from '../../../nucleo/formati'
 import { elimina, ripristina, salva } from '../../../dati/archivio'
 import { useCollezione, useImpostazioni } from '../../../dati/hooks'
+import { tariffaPerIConti } from '../../turni/amt'
 import type { CategoriaBudget, Movimento, ObiettivoRisparmio, Ricorrente } from '../../../dati/modello'
 import { blobCSV, type TabellaExport } from '../../../export/csv'
 import { condividiOScarica, creaPdf, scarica } from '../../../export/pdf'
@@ -33,7 +34,7 @@ function useDatiBudget() {
   const giornate = useCollezione('ferie')
   const tasse = useCollezione('tasse')
   const obiettivi = useCollezione('obiettiviRisparmio')
-  const tariffaAmtCent = useImpostazioni()?.tariffaAmtCent
+  const tariffaAmtCent = tariffaPerIConti(useImpostazioni())
   const casa = useCollezione('casa')
   const stanze = useCollezione('stanze')
   const bollette = useCollezione('bollette')

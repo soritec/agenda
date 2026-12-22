@@ -27,3 +27,11 @@ export function compensoDi(t: Pick<DatiTurno, 'inizio' | 'fine' | 'tuttoIlGiorno
   if (t.compensoCent !== undefined || !tariffaCent || tipoTurnoDa(t.tipo) !== 'amt') return t.compensoCent
   return Math.round((minuti({ ...t, tipo: 'amt' } as DatiTurno) * tariffaCent) / 60) || undefined
 }
+
+/** Lordo di un turno AMT: sempre ore × tariffa lorda (l'importo scritto a mano è quello ricevuto, quindi netto). */
+export const lordoDi = (t: Parameters<typeof compensoDi>[0], tariffaLordaCent: number | undefined): number | undefined =>
+  compensoDi({ ...t, compensoCent: undefined }, tariffaLordaCent)
+
+/** Tariffa che conta nei conti: il netto; se c'è solo il lordo, quello. */
+export const tariffaPerIConti = (i: { tariffaAmtCent?: number; tariffaAmtLordaCent?: number } | undefined): number | undefined =>
+  i?.tariffaAmtCent || i?.tariffaAmtLordaCent

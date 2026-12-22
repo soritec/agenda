@@ -4,7 +4,7 @@ import { giorniMalattia, turniFatti } from '../src/moduli/turni/malattia'
 import { scambiaNelGiorno } from '../src/moduli/turni/ordineGiorno'
 import { intervallo, intervalloTuttoIlGiorno } from '../src/moduli/turni/orari'
 import { calcolaRiepilogo } from '../src/moduli/turni/riepilogo'
-import { compensoDi } from '../src/moduli/turni/amt'
+import { compensoDi, tariffaPerIConti } from '../src/moduli/turni/amt'
 import { sediProposte } from '../src/moduli/turni/sedi'
 import { smontiDaCreare } from '../src/moduli/turni/smonto'
 import { classeSigla, datiDa, elencoNomi, fasceDelGiorno, nomiUsati, sedeEffettiva, testoAlPassaggio, turniPerGiorno } from '../src/moduli/turni/supporto'
@@ -44,6 +44,9 @@ describe('turni AMT', () => {
     const t = [amt('a', 1), amt('b', 2, { compensoCent: 10000 }), conOra('c', 3, 8, 14, { compensoCent: 500 })]
     const r = calcolaRiepilogo(t.map(datiDa), 2026, 12, { tariffaAmtCent: 3000 })
     expect([r.compensoAmtCent, r.compensoCent]).toEqual([28000, 28500])
+    // Il lordo si calcola sempre dalle ore, anche se il ricevuto è scritto a mano.
+    expect(calcolaRiepilogo(t.map(datiDa), 2026, 12, { tariffaAmtCent: 3000, tariffaAmtLordaCent: 4000 }).lordoAmtCent).toBe(48000)
+    expect([tariffaPerIConti({ tariffaAmtCent: 3000, tariffaAmtLordaCent: 4000 }), tariffaPerIConti({ tariffaAmtLordaCent: 4000 }), tariffaPerIConti(undefined)]).toEqual([3000, 4000, undefined])
     const v = vociDelMese({ categorie: [], movimenti: [], ricorrenti: [], turni: [t[0]!], tariffaAmtCent: 3000 }, '2026-12')
     expect(v.map((x) => [x.titolo, x.importoCent, x.daIncassare])).toEqual([['Turno AMT', 18000, true]])
   })

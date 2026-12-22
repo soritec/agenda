@@ -1,14 +1,14 @@
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { aggiungiGiorni, istante } from '../../../nucleo/calendario'
 import * as F from '../../../nucleo/formati'
 import { salva } from '../../../dati/archivio'
 import { useCollezione } from '../../../dati/hooks'
-import type { ModelloTurno } from '../../../dati/modello'
+import type { ModelloTurno, Turno } from '../../../dati/modello'
 import { Avviso, Foglio, mostraAvviso } from '../../../interfaccia/componenti'
 import { IconaAvanti, IconaIndietro } from '../../../interfaccia/icone'
 import { avvisi } from '../controlli'
 import { sedeDaNome, sediProposte } from '../sedi'
-import { CampoNomi } from './CampoNomi'
+import { SceltaSede } from './SceltaSede'
 import { aggiungiSmonti, eliminaTurno, segnaGiornate, togliGiornata } from '../smonto'
 import { intervallo, intervalloTuttoIlGiorno } from '../orari'
 import { TIPI_GIORNATA, TIPI_TURNO, TITOLI_GIORNATA, TITOLI_TIPO_TURNO, tipoGiornataDa, tipoTurnoDa, type TipoGiornata, type TipoTurno } from '../tipi'
@@ -29,7 +29,9 @@ export function GiornoRapido({ giorno, onCambia, onChiudi }: { giorno: string | 
   const sedi = useCollezione('sedi')
   const [filtro, setFiltro] = useState('')
   /** Turno AMT scelto: prima di aggiungerlo si chiede la sede di quel giorno. */
-  const [amt, setAmt] = useState<{ modello: ModelloTurno; giorno: string; sede: string }>()
+  const [amt, setAmt] = useState<{ modello: ModelloTurno; giorno: string }>()
+  /** Turno AMT già inserito di cui si sta cambiando la sede. */
+  const [cambiaSede, setCambiaSede] = useState<string>()
   const [salvando, setSalvando] = useState(false)
   const proposteSedi = useMemo(() => sediProposte(sedi ?? [], turni ?? [], modelli ?? []), [sedi, turni, modelli])
   const g = giorno ? giornoDaChiave(giorno) : undefined
@@ -53,20 +55,26 @@ export function GiornoRapido({ giorno, onCambia, onChiudi }: { giorno: string | 
   if (!g || !giorno) return <Foglio aperto={false} titolo="" onChiudi={onChiudi}>{null}</Foglio>
   const mezzogiorno = istante(g.anno, g.mese, g.giorno, 12)
 
-  async function aggiungiAmt() {
-    if (!amt || salvando) return
-    setSalvando(true)
-    try { await aggiungi(amt.modello, await sedeDaNome(amt.sede)); setAmt(undefined) } finally { setSalvando(false) }
+  async function sedeDelTurno(t: Turno, nome: string) {
+    await salva('turni', { ...t, sedeId: await sedeDaNome(nome) })
+    setCambiaSede(undefined)
+    mostraAvviso(`Sede: ${nome}`, () => void salva('turni', t))
   }
 
-  async function aggiungi(m: ModelloTurno, sedeId = m.sedeId) {
+  async function aggiungiAmt(sede: string) {
+    if (!amt || salvando) return
+    setSalvando(true)
+    try { await aggiungi(amt.modello, await sedeDaNome(sede), sede); setAmt(undefined) } finally { setSalvando(false) }
+  }
+
+  async function aggiungi(m: ModelloTurno, sedeId = m.sedeId, sede = '') {
     if (!g) return
     const orari = m.tuttoIlGiorno ? intervalloTuttoIlGiorno(g) : intervallo(g, m.minutoInizio, m.minutoFine)
     const nuovo = await salva('turni', {
       ...orari, tipo: m.tipo, tuttoIlGiorno: m.tuttoIlGiorno, stato: 'pianificato', sedeId, modelloId: m.id, origine: 'manuale',
     })
     await aggiungiSmonti([nuovo])
-    mostraAvviso(`Aggiunto: ${m.nome} · ${F.dataBreve(mezzogiorno)}`, () => void eliminaTurno(nuovo.id))
+    mostraAvviso(`Aggiunto: ${m.nome}${sede ? ` · ${sede}` : ''} · ${F.dataBreve(mezzogiorno)}`, () => void eliminaTurno(nuovo.id))
   }
 
   async function cambiaGiornata(tipo: TipoGiornata) {
@@ -103,20 +111,29 @@ export function GiornoRapido({ giorno, onCambia, onChiudi }: { giorno: string | 
             )}
             {delGiorno.map((t) => {
               const nome = titoloTurno(t, mappaModelli)
+              const eAmt = tipoTurnoDa(t.tipo) === 'amt'
+              const sede = (sedi ?? []).find((s) => s.id === t.sedeId)?.nome
               return (
-                <div key={t.id} className="riga" style={{ cursor: 'default' }}>
+                <Fragment key={t.id}>
+                <div className="riga" style={{ cursor: 'default' }}>
                   <a href={`#/turni/${t.id}`} style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 10, color: 'var(--testo)' }}>
                     <span className={`${classeSigla(t.tipo, coloreDi(t, mappaModelli))}${malato ? ' saltato' : ''}`}>{siglaTurno(t, mappaModelli)}</span>
                     <span className="crescente">
                       <span style={{ fontWeight: 500 }}>{nome}</span>
                       <span className="secondario piccolo numeri">{malato ? 'Non fatto per malattia' : t.tuttoIlGiorno ? 'Tutto il giorno' : `${F.ora(t.inizio)} – ${F.ora(t.fine)}`}</span>
-                      {tipoTurnoDa(t.tipo) === 'amt' && <span className="secondario piccolo">{(sedi ?? []).find((s) => s.id === t.sedeId)?.nome ?? 'Sede da scrivere: tocca per aprire'}</span>}
                       {testoColleghi(t) && <span className="secondario piccolo" style={{ whiteSpace: 'pre-line' }}>{testoColleghi(t)}</span>}
                     </span>
                   </a>
+                  {eAmt && sede && <button type="button" className="pillola" aria-label={`Sede: ${sede}. Cambia`} aria-expanded={cambiaSede === t.id} onClick={() => setCambiaSede(cambiaSede === t.id ? undefined : t.id)}>{sede}</button>}
                   <button type="button" className="elimina-riga" aria-label={`Elimina ${nome}`}
                     onClick={() => void eliminaTurno(t.id).then((annulla) => mostraAvviso(`Eliminato: ${nome}`, () => void annulla()))}>×</button>
                 </div>
+                {eAmt && sedi && (!sede || cambiaSede === t.id) && (
+                  <div className="riga" style={{ cursor: 'default' }}>
+                    <SceltaSede titolo={sede ? 'Cambia sede' : 'In quale sede?'} proposte={proposteSedi} attuale={sede} onScegli={(n) => void sedeDelTurno(t, n)} onAnnulla={sede ? () => setCambiaSede(undefined) : undefined} />
+                  </div>
+                )}
+                </Fragment>
               )
             })}
           </div>
@@ -150,7 +167,7 @@ export function GiornoRapido({ giorno, onCambia, onChiudi }: { giorno: string | 
               {voci.map((m) => (
                 <button key={m.id} type="button" className="scelta-rapida" aria-pressed={tipo === 'amt' ? amt?.modello.id === m.id && amt.giorno === giorno : undefined}
                   style={amt?.modello.id === m.id && amt.giorno === giorno ? { borderColor: 'var(--primario)' } : undefined}
-                  onClick={() => (tipo === 'amt' ? setAmt({ modello: m, giorno, sede: (sedi ?? []).find((s) => s.id === m.sedeId)?.nome ?? '' }) : void aggiungi(m))}>
+                  onClick={() => (tipo === 'amt' ? setAmt({ modello: m, giorno }) : void aggiungi(m))}>
                   <span className={classeSigla(m.tipo, m.colore)} style={{ minWidth: 34 }}>{m.sigla}</span>
                   <span className="nome">
                     {m.nome}
@@ -160,13 +177,10 @@ export function GiornoRapido({ giorno, onCambia, onChiudi }: { giorno: string | 
               ))}
             </div>
             {tipo === 'amt' && amt && amt.giorno === giorno && (
-              <form className="scheda modulo" onSubmit={(e) => { e.preventDefault(); void aggiungiAmt() }}>
-                <CampoNomi etichetta={`${amt.modello.nome}: sede di questo giorno`} esempio="Scrivi o scegli la sede" valore={amt.sede} proposte={proposteSedi} onCambia={(sede) => setAmt({ ...amt, sede })} />
-                <div className="riga-azioni">
-                  <button type="submit" className="pulsante primario" disabled={salvando}>{amt.sede.trim() ? 'Aggiungi' : 'Aggiungi senza sede'}</button>
-                  <button type="button" className="pulsante" onClick={() => setAmt(undefined)}>Annulla</button>
-                </div>
-              </form>
+              <div className="scheda">
+                <SceltaSede key={amt.modello.id} titolo={`${amt.modello.nome}: tocca la sede e lo aggiungo`} disabilitato={salvando} attuale={(sedi ?? []).find((s) => s.id === amt.modello.sedeId)?.nome}
+                  proposte={proposteSedi} senza="Aggiungi senza sede" onScegli={(n) => void aggiungiAmt(n)} onAnnulla={() => setAmt(undefined)} />
+              </div>
             )}
           </div>
         ))}

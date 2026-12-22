@@ -25,12 +25,35 @@ function Sezione({ titolo, onAggiungi, children }: { titolo: string; onAggiungi?
   )
 }
 
+/** Tariffe orarie dei turni AMT: il netto va nel Budget, il lordo si mostra accanto. */
+function TariffeAmt({ netta, lorda }: { netta?: number; lorda?: number }) {
+  const [b, setB] = useState<{ netta?: string; lorda?: string }>({})
+  const testo = { netta: b.netta ?? testoDaCentesimi(netta), lorda: b.lorda ?? testoDaCentesimi(lorda) }
+  const cent = { netta: centesimiDaTesto(testo.netta), lorda: centesimiDaTesto(testo.lorda) }
+  const invertite = Boolean(cent.netta && cent.lorda && cent.netta > cent.lorda)
+  const cambiato = b.netta !== undefined || b.lorda !== undefined
+  return (
+    <form className="modulo" onSubmit={(e) => {
+      e.preventDefault()
+      if (cent.netta === null || cent.lorda === null || invertite) return
+      void salvaImpostazioni({ tariffaAmtCent: cent.netta || undefined, tariffaAmtLordaCent: cent.lorda || undefined }).then(() => { setB({}); mostraAvviso('Tariffe salvate') })
+    }}>
+      <div className="campi-affiancati">
+        <Campo etichetta="Tariffa oraria netta (€)"><input id="tariffa-netta" inputMode="decimal" placeholder="Es. 25,50" autoComplete="off" value={testo.netta} onChange={(e) => setB({ ...b, netta: e.target.value })} /></Campo>
+        <Campo etichetta="Tariffa oraria lorda (€)"><input id="tariffa-lorda" inputMode="decimal" placeholder="Es. 30,50" autoComplete="off" value={testo.lorda} onChange={(e) => setB({ ...b, lorda: e.target.value })} /></Campo>
+      </div>
+      {invertite && <span className="piccolo" style={{ color: 'var(--pericolo)' }}>La tariffa netta è più alta della lorda: controlla se le hai invertite.</span>}
+      <div className="riga-azioni"><button type="submit" className="pulsante" disabled={!cambiato || cent.netta === null || cent.lorda === null || invertite}>Salva le tariffe</button></div>
+      <span className="secondario piccolo">Il compenso di ogni turno è ore × tariffa. Nel Budget va il netto. Se nel turno scrivi un importo a mano, vale quello.</span>
+    </form>
+  )
+}
+
 export function ImpostazioniTurni() {
   const modelli = useCollezione('modelliTurno')
   const sedi = useCollezione('sedi')
   const impostazioni = useImpostazioni()
   const [modifica, setModifica] = useState<Modifica>()
-  const [tariffa, setTariffa] = useState<string>()
   const [casa, setCasa] = useState<string>()
   const mappaSedi = perId(sedi)
   const tutti = [...(modelli ?? [])].sort((a, b) => a.ordine - b.ordine || a.nome.localeCompare(b.nome))
@@ -89,19 +112,7 @@ export function ImpostazioniTurni() {
         <div className="riga-azioni">
           <button type="button" className="pulsante primario" onClick={() => setModifica({ tipo: 'modello', amt: true })}>+ Nuovo turno AMT</button>
         </div>
-        <form className="campo" onSubmit={(e) => {
-          e.preventDefault()
-          const cent = centesimiDaTesto(tariffa ?? '')
-          if (tariffa === undefined || cent === null) return
-          void salvaImpostazioni({ tariffaAmtCent: cent || undefined }).then(() => { setTariffa(undefined); mostraAvviso(cent ? 'Tariffa salvata' : 'Tariffa tolta') })
-        }}>
-          <label htmlFor="tariffa-amt">Tariffa oraria (€)</label>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <input id="tariffa-amt" className="crescente" inputMode="decimal" placeholder="Es. 30,50" autoComplete="off" value={tariffa ?? testoDaCentesimi(impostazioni?.tariffaAmtCent)} onChange={(e) => setTariffa(e.target.value)} />
-            <button type="submit" className="pulsante" disabled={tariffa === undefined || centesimiDaTesto(tariffa) === null}>Salva</button>
-          </div>
-          <span className="secondario piccolo">Il compenso di ogni turno AMT è ore × tariffa. Se nel turno scrivi un importo a mano, vale quello.</span>
-        </form>
+        {impostazioni && <TariffeAmt netta={impostazioni.tariffaAmtCent} lorda={impostazioni.tariffaAmtLordaCent} />}
         <span className="secondario piccolo">Nel calendario hanno un bordo colorato. Le ore si contano a parte da quelle della specializzazione.</span>
       </Sezione>
 

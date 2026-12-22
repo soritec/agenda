@@ -1,6 +1,6 @@
 import { aggiungiGiorni, giornoDi, inizioGiorno, intervalloMese } from '../../nucleo/calendario'
 import { eFestivo, SABATO_FESTIVO_PREDEFINITO } from '../../nucleo/festivita'
-import { compensoDi } from './amt'
+import { compensoDi, lordoDi } from './amt'
 import { minuti, type DatiTurno, type TipoTurno } from './tipi'
 
 /**
@@ -30,6 +30,8 @@ export interface RiepilogoMensile {
   compensoCent: number
   /** Parte di compensoCent che viene dai turni AMT. */
   compensoAmtCent: number
+  /** Lordo dei turni AMT (ore × tariffa lorda); 0 senza tariffa lorda. */
+  lordoAmtCent: number
   turniAmt: number
   minutiAmt: number
 }
@@ -37,6 +39,7 @@ export interface RiepilogoMensile {
 export interface OpzioniRiepilogo {
   sabatoFestivo?: boolean
   tariffaAmtCent?: number
+  tariffaAmtLordaCent?: number
 }
 
 function somma<K>(mappa: Map<K, number>, chiave: K, valore: number) {
@@ -49,7 +52,7 @@ export function calcolaRiepilogo(turni: DatiTurno[], anno: number, mese: number,
   const r: RiepilogoMensile = {
     anno, mese, numeroTurni: 0, minutiTotali: 0,
     minutiPerSede: new Map(), minutiPerTipo: new Map(), turniPerTipo: new Map(),
-    notti: 0, guardieGiorno: 0, turniFestivi: 0, minutiInGiorniFestivi: 0, compensoCent: 0, compensoAmtCent: 0, turniAmt: 0, minutiAmt: 0,
+    notti: 0, guardieGiorno: 0, turniFestivi: 0, minutiInGiorniFestivi: 0, compensoCent: 0, compensoAmtCent: 0, lordoAmtCent: 0, turniAmt: 0, minutiAmt: 0,
   }
 
   for (const turno of turni) {
@@ -57,7 +60,7 @@ export function calcolaRiepilogo(turni: DatiTurno[], anno: number, mese: number,
     const m = minuti(turno)
     const compenso = compensoDi(turno, opzioni.tariffaAmtCent) ?? 0
     r.compensoCent += compenso
-    if (turno.tipo === 'amt') { r.compensoAmtCent += compenso; r.turniAmt += 1; r.minutiAmt += m; continue }
+    if (turno.tipo === 'amt') { r.compensoAmtCent += compenso; r.lordoAmtCent += lordoDi(turno, opzioni.tariffaAmtLordaCent) ?? 0; r.turniAmt += 1; r.minutiAmt += m; continue }
     r.numeroTurni += 1
     r.minutiTotali += m
     somma(r.minutiPerSede, turno.sedeId, m)
