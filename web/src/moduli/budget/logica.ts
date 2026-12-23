@@ -99,7 +99,7 @@ export function giornoNelMese(r: Ricorrente, mese: string): string | undefined {
 /** Una voce del budget: movimento salvato, volta di una ricorrente o compenso di un turno. */
 export interface Voce {
   chiave: string
-  origine: 'movimento' | 'ricorrente' | 'turno' | 'tassa' | 'casa'
+  origine: 'movimento' | 'ricorrente' | 'turno' | 'tassa' | 'casa' | 'amt'
   id: string
   tipo: TipoVoce
   importoCent: number
@@ -107,6 +107,8 @@ export interface Voce {
   categoriaId?: string
   titolo: string
   daIncassare?: boolean
+  /** Voci AMT: i turni compresi nel pagamento. */
+  turni?: string[]
   obiettivoId?: string
   /** Risparmio/prelievo che sposta soldi da/verso "Ti restano". */
   colMese?: boolean
@@ -119,6 +121,7 @@ export interface DatiBudget {
   turni?: Turno[]
   /** Tariffa oraria dei turni AMT: calcola il compenso di quelli in cui non è scritto a mano. */
   tariffaAmtCent?: number
+  giornoPagamentoAmt?: number
   tasse?: Tassa[]
   obiettivi?: ObiettivoRisparmio[]
   /** Voci calcolate da altre sezioni (es. la Casa: affitto, bills, quote delle coinquiline). */
@@ -141,6 +144,39 @@ function giornoTassa(t: Tassa): string | undefined {
   return pagata && pagata > t.scadenza ? pagata : t.scadenza
 }
 
+/** Giorno in cui si ricevono i turni AMT fatti nel mese dato: il mese successivo, il giorno scelto (predefinito 27). */
+export function giornoPagamentoAmt(meseLavorato: string, giorno: number | undefined): string {
+  const [anno, mese] = spostaMese(meseLavorato, 1).split('-').map(Number) as [number, number]
+  return chiaveGiorno({ anno, mese, giorno: Math.min(Math.max(1, giorno ?? GIORNO_PAGAMENTO_AMT), ultimoGiorno(anno, mese)) })
+}
+export const GIORNO_PAGAMENTO_AMT = 27
+
+/**
+ * Turni AMT pagati nel mese dato, cioè quelli fatti nel mese prima: una voce sola da incassare.
+ * Quelli già incassati insieme (`incassoId`) sono nel loro movimento; quelli segnati pagati a mano fanno una voce a parte.
+ */
+function vociAmt(d: DatiBudget, mese: string): Voce[] {
+  const lavorato = spostaMese(mese, -1)
+  const movimenti = new Set(d.movimenti.map((m) => m.id))
+  const turni = (d.turni ?? []).filter((t) => tipoTurnoDa(t.tipo) === 'amt' && meseDi(chiaveGiorno(giornoDi(t.inizio))) === lavorato
+    && !(t.incassoId && movimenti.has(t.incassoId)) && compensoDi(t, d.tariffaAmtCent))
+  const nomeMese = MESI[Number(lavorato.slice(5)) - 1]!
+  return [false, true].flatMap((pagati): Voce[] => {
+    const gruppo = turni.filter((t) => (t.stato === 'pagato' && !t.incassoId) === pagati)
+    if (gruppo.length === 0) return []
+    return [{
+      chiave: `amt:${lavorato}:${pagati ? 'pagati' : 'attesi'}`, origine: 'amt', id: lavorato, tipo: 'entrata', turni: gruppo.map((t) => t.id),
+      importoCent: gruppo.reduce((s, t) => s + (compensoDi(t, d.tariffaAmtCent) ?? 0), 0), giorno: giornoPagamentoAmt(lavorato, d.giornoPagamentoAmt),
+      categoriaId: idPredefinita('Libera professione'), titolo: `AMT di ${nomeMese} · ${gruppo.length === 1 ? '1 turno' : `${gruppo.length} turni`}`, daIncassare: !pagati,
+    }]
+  })
+}
+const MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre']
+
+/** AMT dei mesi prima di `mese` la cui data di pagamento è passata senza incasso. */
+export const amtInRitardo = (d: DatiBudget, mese: string, oggi: string): Voce[] =>
+  Array.from({ length: 12 }, (_, i) => vociAmt(d, spostaMese(mese, -1 - i))).flat().filter((v) => v.daIncassare && v.giorno <= oggi)
+
 /** Tutte le voci di un mese ("2026-10"). */
 export function vociDelMese(d: DatiBudget, mese: string): Voce[] {
   const nomi = new Map(d.categorie.map((c) => [c.id, c.nome]))
@@ -155,12 +191,12 @@ export function vociDelMese(d: DatiBudget, mese: string): Voce[] {
     voci.push({ chiave: `r:${r.id}:${mese}`, origine: 'ricorrente', id: r.id, tipo: tipoDa(r.tipo), importoCent: r.importoCent, giorno, categoriaId: r.categoriaId, titolo: r.descrizione || titoloRisparmio(tipoDa(r.tipo)) || nomi.get(r.categoriaId) || 'Fisso', obiettivoId: r.obiettivoId, colMese: r.colMese })
   }
   for (const t of d.turni ?? []) {
-    const importoCent = compensoDi(t, d.tariffaAmtCent)
-    if (!importoCent) continue
+    if (tipoTurnoDa(t.tipo) === 'amt' || !t.compensoCent) continue
     const giorno = chiaveGiorno(giornoDi(t.inizio))
     if (meseDi(giorno) !== mese) continue
-    voci.push({ chiave: `t:${t.id}`, origine: 'turno', id: t.id, tipo: 'entrata', importoCent, giorno, categoriaId: categoriaTurno(t), titolo: tipoTurnoDa(t.tipo) === 'amt' ? 'Turno AMT' : nomi.get(categoriaTurno(t)) ?? 'Compenso turno', daIncassare: t.stato !== 'pagato' })
+    voci.push({ chiave: `t:${t.id}`, origine: 'turno', id: t.id, tipo: 'entrata', importoCent: t.compensoCent, giorno, categoriaId: categoriaTurno(t), titolo: nomi.get(categoriaTurno(t)) ?? 'Compenso turno', daIncassare: t.stato !== 'pagato' })
   }
+  voci.push(...vociAmt(d, mese))
   // Le tasse universitarie (sezione Specializzazione) contano come uscite, senza riscriverle qui.
   for (const t of d.tasse ?? []) {
     const giorno = giornoTassa(t)

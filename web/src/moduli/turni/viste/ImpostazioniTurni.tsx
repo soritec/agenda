@@ -6,6 +6,7 @@ import { linkGoogleMaps } from '../../../nucleo/viaggio'
 import { Campo, Foglio, mostraAvviso } from '../../../interfaccia/componenti'
 import { IconaAvanti } from '../../../interfaccia/icone'
 import { TIPI_TURNO, TITOLI_TIPO_TURNO, tipoTurnoDa } from '../tipi'
+import { GIORNO_PAGAMENTO_AMT } from '../../budget/logica'
 import { COLORI_AMT, coloreAmtDa, coloreLibero, NOMI_COLORI_AMT } from '../amt'
 import { centesimiDaTesto, classeSigla, minutiDaOrario, orarioDaMinuti, perId, testoDaCentesimi } from '../supporto'
 import { infoMancanti, vociMancanti } from '../catalogoScuola'
@@ -26,25 +27,30 @@ function Sezione({ titolo, onAggiungi, children }: { titolo: string; onAggiungi?
 }
 
 /** Tariffe orarie dei turni AMT: il netto va nel Budget, il lordo si mostra accanto. */
-function TariffeAmt({ netta, lorda }: { netta?: number; lorda?: number }) {
-  const [b, setB] = useState<{ netta?: string; lorda?: string }>({})
+function TariffeAmt({ netta, lorda, giorno }: { netta?: number; lorda?: number; giorno?: number }) {
+  const [b, setB] = useState<{ netta?: string; lorda?: string; giorno?: string }>({})
+  const giornoTesto = b.giorno ?? String(giorno ?? GIORNO_PAGAMENTO_AMT)
+  const g = /^\d{1,2}$/.test(giornoTesto.trim()) ? Number(giornoTesto) : 0
+  const giornoValido = g >= 1 && g <= 31
   const testo = { netta: b.netta ?? testoDaCentesimi(netta), lorda: b.lorda ?? testoDaCentesimi(lorda) }
   const cent = { netta: centesimiDaTesto(testo.netta), lorda: centesimiDaTesto(testo.lorda) }
   const invertite = Boolean(cent.netta && cent.lorda && cent.netta > cent.lorda)
-  const cambiato = b.netta !== undefined || b.lorda !== undefined
+  const cambiato = b.netta !== undefined || b.lorda !== undefined || b.giorno !== undefined
   return (
     <form className="modulo" onSubmit={(e) => {
       e.preventDefault()
-      if (cent.netta === null || cent.lorda === null || invertite) return
-      void salvaImpostazioni({ tariffaAmtCent: cent.netta || undefined, tariffaAmtLordaCent: cent.lorda || undefined }).then(() => { setB({}); mostraAvviso('Tariffe salvate') })
+      if (cent.netta === null || cent.lorda === null || invertite || !giornoValido) return
+      void salvaImpostazioni({ tariffaAmtCent: cent.netta || undefined, tariffaAmtLordaCent: cent.lorda || undefined, giornoPagamentoAmt: g }).then(() => { setB({}); mostraAvviso('Impostazioni AMT salvate') })
     }}>
       <div className="campi-affiancati">
         <Campo etichetta="Tariffa oraria netta (€)"><input id="tariffa-netta" inputMode="decimal" placeholder="Es. 25,50" autoComplete="off" value={testo.netta} onChange={(e) => setB({ ...b, netta: e.target.value })} /></Campo>
         <Campo etichetta="Tariffa oraria lorda (€)"><input id="tariffa-lorda" inputMode="decimal" placeholder="Es. 30,50" autoComplete="off" value={testo.lorda} onChange={(e) => setB({ ...b, lorda: e.target.value })} /></Campo>
       </div>
+      <Campo etichetta="Giorno in cui ti pagano (del mese dopo)"><input id="giorno-amt" inputMode="numeric" autoComplete="off" value={giornoTesto} onChange={(e) => setB({ ...b, giorno: e.target.value })} /></Campo>
+      {!giornoValido && <span className="piccolo" style={{ color: 'var(--pericolo)' }}>Scrivi un giorno da 1 a 31.</span>}
       {invertite && <span className="piccolo" style={{ color: 'var(--pericolo)' }}>La tariffa netta è più alta della lorda: controlla se le hai invertite.</span>}
-      <div className="riga-azioni"><button type="submit" className="pulsante" disabled={!cambiato || cent.netta === null || cent.lorda === null || invertite}>Salva le tariffe</button></div>
-      <span className="secondario piccolo">Il compenso di ogni turno è ore × tariffa. Nel Budget va il netto. Se nel turno scrivi un importo a mano, vale quello.</span>
+      <div className="riga-azioni"><button type="submit" className="pulsante" disabled={!cambiato || cent.netta === null || cent.lorda === null || invertite || !giornoValido}>Salva</button></div>
+      <span className="secondario piccolo">Il compenso di ogni turno è ore × tariffa. Nel Budget va il netto, in una voce sola per mese nel giorno del pagamento. Se nel turno scrivi un importo a mano, vale quello.</span>
     </form>
   )
 }
@@ -112,7 +118,7 @@ export function ImpostazioniTurni() {
         <div className="riga-azioni">
           <button type="button" className="pulsante primario" onClick={() => setModifica({ tipo: 'modello', amt: true })}>+ Nuovo turno AMT</button>
         </div>
-        {impostazioni && <TariffeAmt netta={impostazioni.tariffaAmtCent} lorda={impostazioni.tariffaAmtLordaCent} />}
+        {impostazioni && <TariffeAmt netta={impostazioni.tariffaAmtCent} lorda={impostazioni.tariffaAmtLordaCent} giorno={impostazioni.giornoPagamentoAmt} />}
         <span className="secondario piccolo">Nel calendario hanno un bordo colorato. Le ore si contano a parte da quelle della specializzazione.</span>
       </Sezione>
 

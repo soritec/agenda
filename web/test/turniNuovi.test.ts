@@ -9,7 +9,7 @@ import { sediProposte } from '../src/moduli/turni/sedi'
 import { smontiDaCreare } from '../src/moduli/turni/smonto'
 import { classeSigla, datiDa, elencoNomi, fasceDelGiorno, nomiUsati, sedeEffettiva, testoAlPassaggio, turniPerGiorno } from '../src/moduli/turni/supporto'
 import { conPosizioneIndicativa, impegniTra } from '../src/moduli/agenda/impegni'
-import { vociDelMese } from '../src/moduli/budget/logica'
+import { amtInRitardo, giornoPagamentoAmt, vociDelMese } from '../src/moduli/budget/logica'
 import type { Turno } from '../src/dati/modello'
 
 const g = (giorno: number) => ({ anno: 2026, mese: 12, giorno })
@@ -47,8 +47,6 @@ describe('turni AMT', () => {
     // Il lordo si calcola sempre dalle ore, anche se il ricevuto è scritto a mano.
     expect(calcolaRiepilogo(t.map(datiDa), 2026, 12, { tariffaAmtCent: 3000, tariffaAmtLordaCent: 4000 }).lordoAmtCent).toBe(48000)
     expect([tariffaPerIConti({ tariffaAmtCent: 3000, tariffaAmtLordaCent: 4000 }), tariffaPerIConti({ tariffaAmtLordaCent: 4000 }), tariffaPerIConti(undefined)]).toEqual([3000, 4000, undefined])
-    const v = vociDelMese({ categorie: [], movimenti: [], ricorrenti: [], turni: [t[0]!], tariffaAmtCent: 3000 }, '2026-12')
-    expect(v.map((x) => [x.titolo, x.importoCent, x.daIncassare])).toEqual([['Turno AMT', 18000, true]])
   })
   it('hanno il loro colore e non prendono la sede dell’ospedale', () => {
     expect(classeSigla('amt', 'rosa')).toBe('sigla t-amt amt-rosa')
@@ -56,9 +54,22 @@ describe('turni AMT', () => {
     const a = [{ ...base, id: 'x', meseInizio: '2026-11', mesi: 12, sedeId: 'osp' }]
     expect([sedeEffettiva(turni[0]!, a), sedeEffettiva(turni[1]!, a)]).toEqual(['osp', undefined])
   })
-  it('entrano nel budget come da incassare finché non sono pagati', () => {
-    const v = vociDelMese({ categorie: [], movimenti: [], ricorrenti: [], turni }, '2026-12')
-    expect(v.map((x) => [x.titolo, x.importoCent, x.daIncassare])).toEqual([['Turno AMT', 24000, true]])
+  it('nel budget: una voce sola, nel giorno di pagamento del mese dopo', () => {
+    const amt = (id: string, giorno: number, extra: Partial<Turno> = {}) => conOra(id, giorno, 8, 14, { tipo: 'amt', ...extra })
+    const base = { categorie: [], ricorrenti: [], tariffaAmtCent: 3000 }
+    const t = [amt('a', 1), amt('b', 20, { compensoCent: 10000 }), amt('c', 21, { stato: 'pagato' })]
+    const leggi = (mese: string, d: Partial<Parameters<typeof vociDelMese>[0]> = {}) => vociDelMese({ ...base, movimenti: [], turni: t, ...d }, mese).map((x) => [x.titolo, x.importoCent, x.giorno, x.daIncassare])
+    expect(leggi('2026-12')).toEqual([])
+    expect(leggi('2027-01')).toEqual([['AMT di dicembre · 1 turno', 18000, '2027-01-27', false], ['AMT di dicembre · 2 turni', 28000, '2027-01-27', true]])
+    expect(leggi('2027-01', { giornoPagamentoAmt: 10 })[0]![2]).toBe('2027-01-10')
+    expect(giornoPagamentoAmt('2027-01', 31)).toBe('2027-02-28')
+    // Incassati insieme: conta solo il movimento; se il movimento non c'è più, tornano da incassare.
+    const incassati = t.slice(0, 2).map((x) => ({ ...x, stato: 'pagato' as const, incassoId: 'm1' }))
+    const m = { ...incassati[0]!, id: 'm1', tipo: 'entrata', importoCent: 27500, giorno: '2027-01-27', categoriaId: 'x', nota: 'AMT' }
+    expect(leggi('2027-01', { turni: incassati, movimenti: [m] })).toEqual([['AMT', 27500, '2027-01-27', undefined]])
+    expect(leggi('2027-01', { turni: incassati })).toEqual([['AMT di dicembre · 2 turni', 28000, '2027-01-27', true]])
+    expect(amtInRitardo({ ...base, movimenti: [], turni: t }, '2027-02', '2027-02-03').map((x) => x.importoCent)).toEqual([28000])
+    expect(amtInRitardo({ ...base, movimenti: [], turni: t }, '2027-02', '2027-01-20')).toEqual([])
   })
 })
 

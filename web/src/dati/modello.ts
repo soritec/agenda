@@ -50,8 +50,10 @@ export interface Turno extends Base {
   modelloId?: string
   /** Ore inserite a mano, in minuti. */
   minutiManuali?: number
-  /** Compenso inserito a mano, in centesimi. L'app non lo calcola mai. */
+  /** Compenso inserito a mano, in centesimi. Per i turni AMT, se manca, si calcola con la tariffa. */
   compensoCent?: number
+  /** Turni AMT: movimento del budget con cui è stato incassato il mese. */
+  incassoId?: string
   note?: string
   /** Con chi si lavora in questo turno, scritto a mano o ricavato dal file dei turni. */
   strutturato?: string
@@ -530,6 +532,8 @@ export interface Impostazioni {
   tariffaAmtCent?: number
   /** Tariffa oraria lorda dei turni AMT, in centesimi: si mostra accanto al netto. */
   tariffaAmtLordaCent?: number
+  /** Giorno del mese successivo in cui vengono pagati i turni AMT (predefinito 27). */
+  giornoPagamentoAmt?: number
   /** Passi predefiniti delle nuove application. */
   passiApplication?: string[]
   /** Per la sincronizzazione: vince l'impostazione modificata più di recente. */

@@ -3,10 +3,10 @@ import { PROFILO_PRINCIPALE, profiloAttivo } from '../../../dati/profili'
 import { cambioDaTesto, cambioDelGiorno, converti, testoCambio } from '../cambio'
 import { istante } from '../../../nucleo/calendario'
 import * as F from '../../../nucleo/formati'
-import { elimina, ripristina, salva } from '../../../dati/archivio'
+import { elimina, ripristina, salva, salvaTanti } from '../../../dati/archivio'
 import { useCollezione, useImpostazioni } from '../../../dati/hooks'
 import { tariffaPerIConti } from '../../turni/amt'
-import type { CategoriaBudget, Movimento, ObiettivoRisparmio, Ricorrente } from '../../../dati/modello'
+import type { CategoriaBudget, Movimento, ObiettivoRisparmio, Ricorrente, Turno } from '../../../dati/modello'
 import { blobCSV, type TabellaExport } from '../../../export/csv'
 import { condividiOScarica, creaPdf, scarica } from '../../../export/pdf'
 import { Campo, Foglio, mostraAvviso, NotaPrivacy } from '../../../interfaccia/componenti'
@@ -14,7 +14,7 @@ import { IconaAvanti, IconaIndietro, IconaSalvadanaio } from '../../../interfacc
 import { giorniMalattia, saltato } from '../../turni/malattia'
 import { chiaveGiorno, giornoDaChiave, oggi } from '../../turni/supporto'
 import {
-  CATEGORIA_RISPARMI, centesimiDa, idPredefinita, leggiMovimentoVeloce, riportoDaiMesiPrima, statoRisparmi, type TipoVoce, prossimeScadenze, riepilogo, spostaMese, vociDelMese, type DatiBudget, type TipoMovimento, type Voce,
+  amtInRitardo, CATEGORIA_RISPARMI, centesimiDa, idPredefinita, leggiMovimentoVeloce, riportoDaiMesiPrima, statoRisparmi, type TipoVoce, prossimeScadenze, riepilogo, spostaMese, vociDelMese, type DatiBudget, type TipoMovimento, type Voce,
 } from '../logica'
 import { vociCasaDelMese } from '../../casa/logica'
 
@@ -34,7 +34,9 @@ function useDatiBudget() {
   const giornate = useCollezione('ferie')
   const tasse = useCollezione('tasse')
   const obiettivi = useCollezione('obiettiviRisparmio')
-  const tariffaAmtCent = tariffaPerIConti(useImpostazioni())
+  const impostazioni = useImpostazioni()
+  const tariffaAmtCent = tariffaPerIConti(impostazioni)
+  const giornoPagamentoAmt = impostazioni?.giornoPagamentoAmt
   const casa = useCollezione('casa')
   const stanze = useCollezione('stanze')
   const bollette = useCollezione('bollette')
@@ -42,18 +44,29 @@ function useDatiBudget() {
   const dati: DatiBudget = useMemo(() => ({
     categorie: [...(categorie ?? [])].sort((a, b) => a.ordine - b.ordine), movimenti: movimenti ?? [], ricorrenti: ricorrenti ?? [], 
     // Un turno saltato per malattia non porta compenso (a meno che sia già segnato pagato).
-    turni: (turni ?? []).filter((t) => t.stato === 'pagato' || !saltato(t, giorniMalattia(giornate))), tariffaAmtCent, tasse: tasse ?? [],
+    turni: (turni ?? []).filter((t) => t.stato === 'pagato' || !saltato(t, giorniMalattia(giornate))), tariffaAmtCent, giornoPagamentoAmt, tasse: tasse ?? [],
     obiettivi: [...(obiettivi ?? [])].sort((a, b) => a.creatoIl - b.creatoIl),
     // La Casa (affitto, bills, quote delle coinquiline) entra da sola nel budget.
     altreVoci: (mese: string) => vociCasaDelMese({ casa: casa?.[0], stanze: stanze ?? [], bollette: bollette ?? [], pagamenti: pagamentiCasa ?? [] }, mese,
       { uscita: idPredefinita('Casa'), entrata: idPredefinita('Altre entrate') }),
-  }), [categorie, movimenti, ricorrenti, turni, tariffaAmtCent, giornate, tasse, obiettivi, casa, stanze, bollette, pagamentiCasa])
+  }), [categorie, movimenti, ricorrenti, turni, tariffaAmtCent, giornoPagamentoAmt, giornate, tasse, obiettivi, casa, stanze, bollette, pagamentiCasa])
   return { dati, pronto: Boolean(categorie && movimenti && ricorrenti) }
 }
 
 /** Che cosa si sta modificando nel foglio. */
 type Modifica =
-  | { tipo: TipoVoce; movimento?: Movimento; ricorrente?: Ricorrente; iniziale?: { importoCent?: number; categoriaId?: string; nota?: string } }
+  | { tipo: TipoVoce; movimento?: Movimento; ricorrente?: Ricorrente; iniziale?: { importoCent?: number; categoriaId?: string; nota?: string; giorno?: string; /** Incasso di un mese di turni AMT: salvando, questi turni risultano pagati. */ turniAmt?: Turno[] } }
+
+/** Elimina un movimento; se era l'incasso di un mese di AMT, quei turni tornano da incassare. Restituisce "annulla". */
+async function eliminaMovimento(id: string, turni: Turno[]): Promise<() => Promise<void>> {
+  const collegati = turni.filter((t) => t.incassoId === id)
+  await elimina('movimenti', id)
+  if (collegati.length) await salvaTanti('turni', collegati.map((t) => ({ ...t, stato: 'svolto' as const, incassoId: undefined })))
+  return async () => {
+    await ripristina('movimenti', id)
+    if (collegati.length) await salvaTanti('turni', collegati)
+  }
+}
 
 export function Budget({ meseParam }: { meseParam?: string | null }) {
   const { dati, pronto } = useDatiBudget()
@@ -67,6 +80,7 @@ export function Budget({ meseParam }: { meseParam?: string | null }) {
   const [obiettivoAperto, setObiettivoAperto] = useState<{ o?: ObiettivoRisparmio }>()
 
   const r = riepilogo(dati, mese, oggiChiave)
+  const attesi = [...amtInRitardo(dati, mese, oggiChiave), ...r.daIncassare]
   const riporto = riportoDaiMesiPrima(dati, mese, oggiChiave)
   const precedente = riepilogo(dati, spostaMese(mese, -1), oggiChiave)
   const anno = Array.from({ length: Number(mese.slice(5, 7)) }, (_, i) => riepilogo(dati, `${mese.slice(0, 4)}-${String(i + 1).padStart(2, '0')}`, oggiChiave))
@@ -98,6 +112,7 @@ export function Budget({ meseParam }: { meseParam?: string | null }) {
 
   function apri(v: Voce) {
     if (v.origine === 'turno') { location.hash = `#/turni/${v.id}`; return }
+    if (v.origine === 'amt') { location.hash = `#/turni?mese=${v.id}`; return }
     if (v.origine === 'tassa') { location.hash = '#/specializzazione/tasse'; return }
     if (v.origine === 'casa') { location.hash = `#/casa?mese=${v.giorno.slice(0, 7)}`; return }
     if (v.origine === 'movimento') setModifica({ tipo: v.tipo, movimento: dati.movimenti.find((m) => m.id === v.id) })
@@ -105,8 +120,8 @@ export function Budget({ meseParam }: { meseParam?: string | null }) {
   }
   async function eliminaVoce(v: Voce) {
     if (v.origine === 'movimento') {
-      await elimina('movimenti', v.id)
-      mostraAvviso(`Eliminato: ${v.titolo}`, () => void ripristina('movimenti', v.id))
+      const annulla = await eliminaMovimento(v.id, dati.turni ?? [])
+      mostraAvviso(`Eliminato: ${v.titolo}`, () => void annulla())
     } else if (v.origine === 'ricorrente') {
       // Una spesa fissa si toglie solo da questo mese; per toglierla del tutto si apre e si elimina.
       const x = dati.ricorrenti.find((y) => y.id === v.id)
@@ -116,10 +131,14 @@ export function Budget({ meseParam }: { meseParam?: string | null }) {
     }
   }
   async function incassa(v: Voce) {
+    if (v.origine === 'amt') {
+      // Si apre il foglio già compilato: basta salvare, oppure correggere l'importo con quello ricevuto davvero.
+      setModifica({ tipo: 'entrata', iniziale: { importoCent: v.importoCent, categoriaId: v.categoriaId, nota: v.titolo, giorno: v.giorno <= oggiChiave ? v.giorno : oggiChiave, turniAmt: (dati.turni ?? []).filter((t) => v.turni?.includes(t.id)) } })
+      return
+    }
     if (v.origine === 'turno') {
       const t = dati.turni?.find((x) => x.id === v.id)
-      // Una volta incassato, l'importo resta quello anche se poi cambia la tariffa.
-      if (t) await salva('turni', { ...t, stato: 'pagato', compensoCent: v.importoCent })
+      if (t) await salva('turni', { ...t, stato: 'pagato' })
     } else {
       const m = dati.movimenti.find((x) => x.id === v.id)
       if (m) await salva('movimenti', { ...m, daIncassare: undefined })
@@ -224,7 +243,7 @@ export function Budget({ meseParam }: { meseParam?: string | null }) {
                         {v.origine === 'ricorrente' && <span className="etichetta-piccola">↻ {dati.ricorrenti.find((x) => x.id === v.id)?.frequenza === 'anno' ? 'ogni anno' : 'ogni mese'}</span>}
                       </span>
                       <span className="secondario piccolo">
-                        {[dataBreve(v.giorno), c && c.nome !== v.titolo ? c.nome : '', v.origine === 'turno' ? 'dal turno' : '', v.origine === 'tassa' ? 'da Tasse' : '', v.origine === 'casa' ? 'dalla Casa' : '', originaleDi(v),
+                        {[dataBreve(v.giorno), c && c.nome !== v.titolo ? c.nome : '', v.origine === 'turno' ? 'dal turno' : v.origine === 'amt' ? 'dai turni' : '', v.origine === 'tassa' ? 'da Tasse' : '', v.origine === 'casa' ? 'dalla Casa' : '', originaleDi(v),
                           v.daIncassare ? 'da incassare' : '', futuro ? 'in programma' : ''].filter(Boolean).join(' · ')}
                       </span>
                     </button>
@@ -276,14 +295,14 @@ export function Budget({ meseParam }: { meseParam?: string | null }) {
             <div className="riga-azioni"><button type="button" className="pillola" onClick={() => setObiettivoAperto({})}>+ Obiettivo</button></div>
           </section>
           <details className="scheda tendina-budget">
-            <summary className="titolo-sezione">Da incassare <span className="secondario piccolo" style={{ fontWeight: 400 }}>{r.daIncassare.length ? euro(r.daIncassare.reduce((t, v) => t + v.importoCent, 0)) : 'niente'}</span></summary>
+            <summary className="titolo-sezione">Da incassare <span className="secondario piccolo" style={{ fontWeight: 400 }}>{attesi.length ? euro(attesi.reduce((t, v) => t + v.importoCent, 0)) : 'niente'}</span></summary>
             <div className="corpo-tendina-budget">
-            {r.daIncassare.length === 0 && <span className="secondario piccolo">Niente in attesa questo mese.</span>}
-            {r.daIncassare.map((v) => (
+            {attesi.length === 0 && <span className="secondario piccolo">Niente in attesa questo mese.</span>}
+            {attesi.map((v) => (
               <div key={v.chiave} className="riga-semplice">
                 <button type="button" className="crescente" onClick={() => apri(v)} style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left', color: 'inherit', cursor: 'pointer' }}>
                   <span style={{ fontWeight: 600 }}>{v.titolo}</span>
-                  <span className="secondario piccolo">{v.origine === 'turno' ? `turno del ${dataBreve(v.giorno)}` : dataBreve(v.giorno)}</span>
+                  <span className="secondario piccolo">{v.origine === 'turno' ? `turno del ${dataBreve(v.giorno)}` : v.origine === 'amt' ? `${v.giorno < oggiChiave ? 'era previsto' : 'previsto'} il ${dataBreve(v.giorno)}` : dataBreve(v.giorno)}</span>
                 </button>
                 <span className="numeri">{euro(v.importoCent)}</span>
                 <button type="button" className="pillola" onClick={() => void incassa(v)}>Incassato</button>
@@ -312,7 +331,7 @@ export function Budget({ meseParam }: { meseParam?: string | null }) {
 
       {modifica && pronto && (modifica.tipo === 'risparmio' || modifica.tipo === 'prelievo'
         ? <FormRisparmio key={modifica.movimento?.id ?? modifica.ricorrente?.id ?? modifica.tipo} m={modifica} obiettivi={dati.obiettivi ?? []} onChiudi={() => setModifica(undefined)} onNuovoObiettivo={() => { setModifica(undefined); setObiettivoAperto({}) }} />
-        : <FormMovimento key={modifica.movimento?.id ?? modifica.ricorrente?.id ?? modifica.tipo} m={{ ...modifica, tipo: modifica.tipo as TipoMovimento }} categorie={dati.categorie} onChiudi={() => setModifica(undefined)} />)}
+        : <FormMovimento key={modifica.movimento?.id ?? modifica.ricorrente?.id ?? modifica.tipo} m={{ ...modifica, tipo: modifica.tipo as TipoMovimento }} categorie={dati.categorie} turni={dati.turni ?? []} onChiudi={() => setModifica(undefined)} />)}
       {obiettivoAperto && <FormObiettivo key={obiettivoAperto.o?.id ?? 'nuovo'} o={obiettivoAperto.o} onChiudi={() => setObiettivoAperto(undefined)} />}
       {esporta && <EsportaAnno anno={mese.slice(0, 4)} dati={dati} onChiudi={() => setEsporta(false)} />}
     </div>
@@ -321,8 +340,8 @@ export function Budget({ meseParam }: { meseParam?: string | null }) {
 
 /* Foglio per una entrata o uscita (anche fissa, che si ripete) */
 
-function FormMovimento({ m, categorie, onChiudi }: { m: Modifica & { tipo: TipoMovimento }; categorie: CategoriaBudget[]; onChiudi: () => void }) {
-  const r = m.ricorrente, mov = m.movimento
+function FormMovimento({ m, categorie, turni, onChiudi }: { m: Modifica & { tipo: TipoMovimento }; categorie: CategoriaBudget[]; turni: Turno[]; onChiudi: () => void }) {
+  const r = m.ricorrente, mov = m.movimento, turniAmt = m.iniziale?.turniAmt
   const [tipo, setTipo] = useState<TipoMovimento>(m.tipo)
   // Sul profilo in sterline si può scrivere un importo in euro (es. la paghetta), convertito con il cambio del giorno.
   const valutaProfilo = F.valuta()
@@ -336,7 +355,7 @@ function FormMovimento({ m, categorie, onChiudi }: { m: Modifica & { tipo: TipoM
   const [b, setB] = useState({
     importo: testoImporto(originale?.importoOriginaleCent ?? mov?.importoCent ?? r?.importoCent ?? m.iniziale?.importoCent ?? 0).replace(/^0$/, ''),
     categoriaId: mov?.categoriaId ?? r?.categoriaId ?? m.iniziale?.categoriaId ?? '',
-    giorno: mov?.giorno ?? r?.inizio ?? chiaveGiorno(oggi()),
+    giorno: mov?.giorno ?? r?.inizio ?? m.iniziale?.giorno ?? chiaveGiorno(oggi()),
     nota: mov?.nota ?? r?.descrizione ?? m.iniziale?.nota ?? '',
     ripeti: (r?.frequenza ?? 'no') as 'no' | 'mese' | 'anno',
     daIncassare: Boolean(mov?.daIncassare),
@@ -359,7 +378,7 @@ function FormMovimento({ m, categorie, onChiudi }: { m: Modifica & { tipo: TipoM
 
   function scegliCategoria(c: CategoriaBudget) {
     // Le entrate da lavoro extra partono "da incassare" (si cambia con l'interruttore).
-    setB({ ...b, categoriaId: c.id, daIncassare: !mov && tipo === 'entrata' ? Boolean(c.extra) : b.daIncassare })
+    setB({ ...b, categoriaId: c.id, daIncassare: !mov && !turniAmt && tipo === 'entrata' ? Boolean(c.extra) : b.daIncassare })
   }
 
   async function conferma() {
@@ -372,8 +391,12 @@ function FormMovimento({ m, categorie, onChiudi }: { m: Modifica & { tipo: TipoM
       await salva('ricorrenti', { ...r, ...comuni, descrizione: b.nota.trim() || categoria!.nome, frequenza: b.ripeti, inizio: b.giorno })
       if (mov) await elimina('movimenti', mov.id)
     } else {
-      await salva('movimenti', { ...mov, ...comuni, giorno: b.giorno, nota: b.nota.trim() || undefined, daIncassare: tipo === 'entrata' && b.daIncassare ? true : undefined })
+      const salvato = await salva('movimenti', { ...mov, ...comuni, giorno: b.giorno, nota: b.nota.trim() || undefined, daIncassare: tipo === 'entrata' && b.daIncassare ? true : undefined })
       if (r) await elimina('ricorrenti', r.id)
+      if (turniAmt?.length) {
+        await salvaTanti('turni', turniAmt.map((t) => ({ ...t, stato: 'pagato' as const, incassoId: salvato.id })))
+        mostraAvviso(`Incassato: ${euro(salvato.importoCent)}`, () => void elimina('movimenti', salvato.id).then(() => salvaTanti('turni', turniAmt)))
+      }
     }
     onChiudi()
   }
@@ -382,13 +405,14 @@ function FormMovimento({ m, categorie, onChiudi }: { m: Modifica & { tipo: TipoM
     <Foglio aperto titolo={mov || r ? (tipo === 'entrata' ? 'Entrata' : 'Uscita') : tipo === 'entrata' ? 'Nuova entrata' : 'Nuova uscita'} onChiudi={onChiudi}
       azione={<button type="button" className="link" style={{ fontSize: 17, fontWeight: 600 }} disabled={!valido} onClick={() => void conferma()}>Salva</button>}>
       <div className="modulo">
-        <div className="segmenti" role="radiogroup" aria-label="Tipo">
+        {turniAmt && <span className="secondario piccolo">Se l'importo ricevuto è diverso, correggilo; poi tocca Salva. {turniAmt.length === 1 ? 'Il turno risulterà pagato.' : `I ${turniAmt.length} turni risulteranno pagati.`}</span>}
+        {!turniAmt && <div className="segmenti" role="radiogroup" aria-label="Tipo">
           {(['entrata', 'uscita'] as const).map((t) => (
             <button key={t} type="button" role="radio" aria-checked={tipo === t} className={tipo === t ? 'attivo' : ''} onClick={() => { setTipo(t); setB({ ...b, categoriaId: '' }) }}>
               {t === 'entrata' ? '+ Entrata' : '− Uscita'}
             </button>
           ))}
-        </div>
+        </div>}
         {sceltaValuta && (
           <div className="segmenti compatti" role="radiogroup" aria-label="Valuta" style={{ alignSelf: 'flex-start' }}>
             {[valutaProfilo, altraValuta].map((v) => (
@@ -427,13 +451,13 @@ function FormMovimento({ m, categorie, onChiudi }: { m: Modifica & { tipo: TipoM
         </div>
         <div className="campi-affiancati">
           <Campo etichetta={b.ripeti === 'no' ? 'Giorno' : 'Dal giorno'}><input type="date" value={b.giorno} onChange={(e) => setB({ ...b, giorno: e.target.value })} /></Campo>
-          <Campo etichetta="Si ripete">
+          {!turniAmt && <Campo etichetta="Si ripete">
             <select value={b.ripeti} onChange={(e) => setB({ ...b, ripeti: e.target.value as 'no' | 'mese' | 'anno' })}>
               <option value="no">No</option><option value="mese">Ogni mese</option><option value="anno">Ogni anno</option>
             </select>
-          </Campo>
+          </Campo>}
         </div>
-        {tipo === 'entrata' && b.ripeti === 'no' && (
+        {tipo === 'entrata' && b.ripeti === 'no' && !turniAmt && (
           <label className="interruttore">
             <span>Da incassare (non ancora ricevuta)</span>
             <input type="checkbox" checked={b.daIncassare} onChange={(e) => setB({ ...b, daIncassare: e.target.checked })} />
@@ -443,7 +467,7 @@ function FormMovimento({ m, categorie, onChiudi }: { m: Modifica & { tipo: TipoM
         <NotaPrivacy />
         {(mov || r) && (
           <button type="button" className="pulsante pericolo" onClick={() => void (async () => {
-            if (mov) { await elimina('movimenti', mov.id); mostraAvviso('Movimento eliminato', () => void ripristina('movimenti', mov.id)) }
+            if (mov) { const annulla = await eliminaMovimento(mov.id, turni); mostraAvviso('Movimento eliminato', () => void annulla()) }
             if (r) { await elimina('ricorrenti', r.id); mostraAvviso(`Eliminato in tutti i mesi: ${r.descrizione}`, () => void ripristina('ricorrenti', r.id)) }
             onChiudi()
           })()}>

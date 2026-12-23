@@ -11,6 +11,7 @@ import { useTrascinamento, type Rilascio } from '../../../interfaccia/trascina'
 import { turnoSpostato } from '../../agenda/sposta'
 import type { GiornataSpeciale, Turno } from '../../../dati/modello'
 import { annoAccademico, FERIE_ANNUE, ferieUsate, nomeAnnoAccademico } from '../ferie'
+import { giornoPagamentoAmt } from '../../budget/logica'
 import { tariffaPerIConti } from '../amt'
 import { giorniMalattia, turniFatti } from '../malattia'
 import { scambiaNelGiorno } from '../ordineGiorno'
@@ -129,6 +130,7 @@ export function VistaTurni({ anno, mese }: { anno: number; mese: number }) {
   }, [turni, malattia])
 
   const qui = parametroMese(anno, mese)
+  const pagamentoAmt = giornoPagamentoAmt(qui, impostazioni?.giornoPagamentoAmt)
   const giornateMese = TIPI_GIORNATA.map((tipo) => ({
     tipo, numero: (ferie ?? []).filter((f) => f.giorno.startsWith(qui) && tipoGiornataDa(f.tipo) === tipo).length,
   })).filter((x) => x.numero > 0)
@@ -178,10 +180,10 @@ export function VistaTurni({ anno, mese }: { anno: number; mese: number }) {
           style={{ minWidth: 150, fontWeight: 600, textTransform: 'capitalize' }}>{F.mese(istante(anno, mese, 1))}</a>
         <a className="pulsante tondo" href={`#/turni?mese=${successivo}`} aria-label="Mese successivo"><IconaAvanti dimensione={18} /></a>
         {riepilogo && riepilogo.turniAmt > 0 && (riepilogo.compensoAmtCent > 0 || !tariffaAmtCent) && (
-          <a className="extra-amt" href={riepilogo.compensoAmtCent > 0 ? '#/budget?mese=' + qui : '#/turni/impostazioni'}>
+          <a className="extra-amt" href={riepilogo.compensoAmtCent > 0 ? '#/budget?mese=' + pagamentoAmt.slice(0, 7) : '#/turni/impostazioni'}>
             <IconaSalvadanaio dimensione={18} />
             {riepilogo.compensoAmtCent > 0
-              ? <span>Extra AMT <strong className="numeri">+{F.importo(riepilogo.compensoAmtCent)}</strong>{impostazioni?.tariffaAmtCent ? ' netti' : tariffaAmtLordaCent ? ' lordi' : ''}{impostazioni?.tariffaAmtCent && riepilogo.lordoAmtCent > 0 ? <span className="numeri"> · {F.importo(riepilogo.lordoAmtCent)} lordi</span> : null}</span>
+              ? <span>Extra AMT <strong className="numeri">+{F.importo(riepilogo.compensoAmtCent)}</strong>{impostazioni?.tariffaAmtCent ? ' netti' : tariffaAmtLordaCent ? ' lordi' : ''}{impostazioni?.tariffaAmtCent && riepilogo.lordoAmtCent > 0 ? <span className="numeri"> · {F.importo(riepilogo.lordoAmtCent)} lordi</span> : null}<span className="quando"> · il {Number(pagamentoAmt.slice(8))} {F.mese(istante(Number(pagamentoAmt.slice(0, 4)), Number(pagamentoAmt.slice(5, 7)), 1)).slice(0, 3)}</span></span>
               : <span>Scrivi la tariffa AMT</span>}
           </a>
         )}
