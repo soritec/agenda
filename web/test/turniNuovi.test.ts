@@ -9,7 +9,7 @@ import { sediProposte } from '../src/moduli/turni/sedi'
 import { smontiDaCreare } from '../src/moduli/turni/smonto'
 import { classeSigla, datiDa, elencoNomi, fasceDelGiorno, nomiUsati, sedeEffettiva, testoAlPassaggio, turniPerGiorno } from '../src/moduli/turni/supporto'
 import { conPosizioneIndicativa, impegniTra } from '../src/moduli/agenda/impegni'
-import { amtInRitardo, giornoPagamentoAmt, vociDelMese } from '../src/moduli/budget/logica'
+import { amtInRitardo, entrateAttese, riepilogo, giornoPagamentoAmt, vociDelMese } from '../src/moduli/budget/logica'
 import type { Turno } from '../src/dati/modello'
 
 const g = (giorno: number) => ({ anno: 2026, mese: 12, giorno })
@@ -47,6 +47,17 @@ describe('turni AMT', () => {
     // Il lordo si calcola sempre dalle ore, anche se il ricevuto è scritto a mano.
     expect(calcolaRiepilogo(t.map(datiDa), 2026, 12, { tariffaAmtCent: 3000, tariffaAmtLordaCent: 4000 }).lordoAmtCent).toBe(48000)
     expect([tariffaPerIConti({ tariffaAmtCent: 3000, tariffaAmtLordaCent: 4000 }), tariffaPerIConti({ tariffaAmtLordaCent: 4000 }), tariffaPerIConti(undefined)]).toEqual([3000, 4000, undefined])
+  })
+  it('le entrate fisse si vedono tra quelle attese e dal loro giorno contano da sole', () => {
+    const r = { ...base, id: 'r', tipo: 'entrata', importoCent: 100000, categoriaId: 'x', descrizione: 'Stipendio', frequenza: 'mese', inizio: '2027-01-24' }
+    const affitto = { ...r, id: 's', tipo: 'uscita', descrizione: 'Affitto' }
+    const d = { categorie: [], ricorrenti: [r, affitto], movimenti: [], tariffaAmtCent: 3000, turni: [conOra('a', 5, 8, 14, { tipo: 'amt' })] }
+    const attese = (mese: string, oggi: string) => entrateAttese(d, mese, oggi).map((v) => [v.titolo, v.giorno])
+    const amt = ['AMT di dicembre · 1 turno', '2027-01-27']
+    expect(attese('2026-12', '2026-12-23')).toEqual([['Stipendio', '2027-01-24'], amt])
+    expect(attese('2027-01', '2027-01-23')).toEqual([['Stipendio', '2027-01-24'], amt, ['Stipendio', '2027-02-24']])
+    expect(attese('2027-01', '2027-01-24')).toEqual([amt, ['Stipendio', '2027-02-24']])
+    expect([riepilogo(d, '2027-01', '2027-01-23').entrateCent, riepilogo(d, '2027-01', '2027-01-24').entrateCent]).toEqual([0, 100000])
   })
   it('hanno il loro colore e non prendono la sede dell’ospedale', () => {
     expect(classeSigla('amt', 'rosa')).toBe('sigla t-amt amt-rosa')

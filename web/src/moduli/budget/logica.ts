@@ -319,3 +319,14 @@ export function statoRisparmi(d: DatiBudget, oggi: string) {
   })
   return { totaleCent: totale, obiettivi }
 }
+
+/**
+ * Entrate attese guardando un mese: quelle da incassare (anche AMT in ritardo) e le entrate fisse non ancora arrivate,
+ * che dal loro giorno contano da sole. Nel mese di oggi si vedono anche quelle del mese dopo.
+ */
+export function entrateAttese(d: DatiBudget, mese: string, oggi: string): Voce[] {
+  const mesi = mese === meseDi(oggi) ? [mese, spostaMese(mese, 1)] : [mese]
+  const attese = mesi.flatMap((m) => vociDelMese(d, m).filter((v) => (m === mese && v.daIncassare)
+    || (v.giorno > oggi && (v.origine === 'amt' ? v.daIncassare : v.origine === 'ricorrente' && v.tipo === 'entrata'))))
+  return [...amtInRitardo(d, mese, oggi), ...attese].sort((a, b) => a.giorno.localeCompare(b.giorno))
+}

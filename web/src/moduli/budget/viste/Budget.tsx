@@ -14,7 +14,7 @@ import { IconaAvanti, IconaIndietro, IconaSalvadanaio } from '../../../interfacc
 import { giorniMalattia, saltato } from '../../turni/malattia'
 import { chiaveGiorno, giornoDaChiave, oggi } from '../../turni/supporto'
 import {
-  amtInRitardo, CATEGORIA_RISPARMI, centesimiDa, idPredefinita, leggiMovimentoVeloce, riportoDaiMesiPrima, statoRisparmi, type TipoVoce, prossimeScadenze, riepilogo, spostaMese, vociDelMese, type DatiBudget, type TipoMovimento, type Voce,
+  entrateAttese, CATEGORIA_RISPARMI, centesimiDa, idPredefinita, leggiMovimentoVeloce, riportoDaiMesiPrima, statoRisparmi, type TipoVoce, prossimeScadenze, riepilogo, spostaMese, vociDelMese, type DatiBudget, type TipoMovimento, type Voce,
 } from '../logica'
 import { vociCasaDelMese } from '../../casa/logica'
 
@@ -80,7 +80,7 @@ export function Budget({ meseParam }: { meseParam?: string | null }) {
   const [obiettivoAperto, setObiettivoAperto] = useState<{ o?: ObiettivoRisparmio }>()
 
   const r = riepilogo(dati, mese, oggiChiave)
-  const attesi = [...amtInRitardo(dati, mese, oggiChiave), ...r.daIncassare]
+  const attesi = entrateAttese(dati, mese, oggiChiave)
   const riporto = riportoDaiMesiPrima(dati, mese, oggiChiave)
   const precedente = riepilogo(dati, spostaMese(mese, -1), oggiChiave)
   const anno = Array.from({ length: Number(mese.slice(5, 7)) }, (_, i) => riepilogo(dati, `${mese.slice(0, 4)}-${String(i + 1).padStart(2, '0')}`, oggiChiave))
@@ -302,10 +302,10 @@ export function Budget({ meseParam }: { meseParam?: string | null }) {
               <div key={v.chiave} className="riga-semplice">
                 <button type="button" className="crescente" onClick={() => apri(v)} style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left', color: 'inherit', cursor: 'pointer' }}>
                   <span style={{ fontWeight: 600 }}>{v.titolo}</span>
-                  <span className="secondario piccolo">{v.origine === 'turno' ? `turno del ${dataBreve(v.giorno)}` : v.origine === 'amt' ? `${v.giorno < oggiChiave ? 'era previsto' : 'previsto'} il ${dataBreve(v.giorno)}` : dataBreve(v.giorno)}</span>
+                  <span className="secondario piccolo">{v.origine === 'turno' ? `turno del ${dataBreve(v.giorno)}` : v.origine === 'amt' ? `${v.giorno < oggiChiave ? 'era previsto' : 'previsto'} il ${dataBreve(v.giorno)}` : v.origine === 'ricorrente' ? `arriva il ${dataBreve(v.giorno)}, si segna da solo` : dataBreve(v.giorno)}</span>
                 </button>
                 <span className="numeri">{euro(v.importoCent)}</span>
-                <button type="button" className="pillola" onClick={() => void incassa(v)}>Incassato</button>
+                {v.origine !== 'ricorrente' && <button type="button" className="pillola" onClick={() => void incassa(v)}>Incassato</button>}
               </div>
             ))}
             </div>
