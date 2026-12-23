@@ -9,7 +9,7 @@ import { sediProposte } from '../src/moduli/turni/sedi'
 import { smontiDaCreare } from '../src/moduli/turni/smonto'
 import { classeSigla, datiDa, elencoNomi, fasceDelGiorno, nomiUsati, sedeEffettiva, testoAlPassaggio, turniPerGiorno } from '../src/moduli/turni/supporto'
 import { conPosizioneIndicativa, impegniTra } from '../src/moduli/agenda/impegni'
-import { amtInRitardo, entrateAttese, riepilogo, giornoPagamentoAmt, vociDelMese } from '../src/moduli/budget/logica'
+import { entrateAttese, riepilogo, giornoPagamentoAmt, vociDelMese } from '../src/moduli/budget/logica'
 import type { Turno } from '../src/dati/modello'
 
 const g = (giorno: number) => ({ anno: 2026, mese: 12, giorno })
@@ -54,9 +54,11 @@ describe('turni AMT', () => {
     const d = { categorie: [], ricorrenti: [r, affitto], movimenti: [], tariffaAmtCent: 3000, turni: [conOra('a', 5, 8, 14, { tipo: 'amt' })] }
     const attese = (mese: string, oggi: string) => entrateAttese(d, mese, oggi).map((v) => [v.titolo, v.giorno])
     const amt = ['AMT di dicembre · 1 turno', '2027-01-27']
-    expect(attese('2026-12', '2026-12-23')).toEqual([['Stipendio', '2027-01-24'], amt])
-    expect(attese('2027-01', '2027-01-23')).toEqual([['Stipendio', '2027-01-24'], amt, ['Stipendio', '2027-02-24']])
-    expect(attese('2027-01', '2027-01-24')).toEqual([amt, ['Stipendio', '2027-02-24']])
+    expect(attese('2026-12', '2026-12-23')).toEqual([])
+    expect(attese('2027-01', '2027-01-23')).toEqual([['Stipendio', '2027-01-24'], amt])
+    expect(attese('2027-01', '2027-01-24')).toEqual([amt])
+    // Un AMT non incassato resta nel suo mese.
+    expect(attese('2027-01', '2027-02-10')).toEqual([amt])
     expect([riepilogo(d, '2027-01', '2027-01-23').entrateCent, riepilogo(d, '2027-01', '2027-01-24').entrateCent]).toEqual([0, 100000])
   })
   it('hanno il loro colore e non prendono la sede dell’ospedale', () => {
@@ -79,8 +81,6 @@ describe('turni AMT', () => {
     const m = { ...incassati[0]!, id: 'm1', tipo: 'entrata', importoCent: 27500, giorno: '2027-01-27', categoriaId: 'x', nota: 'AMT' }
     expect(leggi('2027-01', { turni: incassati, movimenti: [m] })).toEqual([['AMT', 27500, '2027-01-27', undefined]])
     expect(leggi('2027-01', { turni: incassati })).toEqual([['AMT di dicembre · 2 turni', 28000, '2027-01-27', true]])
-    expect(amtInRitardo({ ...base, movimenti: [], turni: t }, '2027-02', '2027-02-03').map((x) => x.importoCent)).toEqual([28000])
-    expect(amtInRitardo({ ...base, movimenti: [], turni: t }, '2027-02', '2027-01-20')).toEqual([])
   })
 })
 

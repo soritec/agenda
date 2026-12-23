@@ -173,10 +173,6 @@ function vociAmt(d: DatiBudget, mese: string): Voce[] {
 }
 const MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre']
 
-/** AMT dei mesi prima di `mese` la cui data di pagamento è passata senza incasso. */
-export const amtInRitardo = (d: DatiBudget, mese: string, oggi: string): Voce[] =>
-  Array.from({ length: 12 }, (_, i) => vociAmt(d, spostaMese(mese, -1 - i))).flat().filter((v) => v.daIncassare && v.giorno <= oggi)
-
 /** Tutte le voci di un mese ("2026-10"). */
 export function vociDelMese(d: DatiBudget, mese: string): Voce[] {
   const nomi = new Map(d.categorie.map((c) => [c.id, c.nome]))
@@ -320,13 +316,7 @@ export function statoRisparmi(d: DatiBudget, oggi: string) {
   return { totaleCent: totale, obiettivi }
 }
 
-/**
- * Entrate attese guardando un mese: quelle da incassare (anche AMT in ritardo) e le entrate fisse non ancora arrivate,
- * che dal loro giorno contano da sole. Nel mese di oggi si vedono anche quelle del mese dopo.
- */
-export function entrateAttese(d: DatiBudget, mese: string, oggi: string): Voce[] {
-  const mesi = mese === meseDi(oggi) ? [mese, spostaMese(mese, 1)] : [mese]
-  const attese = mesi.flatMap((m) => vociDelMese(d, m).filter((v) => (m === mese && v.daIncassare)
-    || (v.giorno > oggi && (v.origine === 'amt' ? v.daIncassare : v.origine === 'ricorrente' && v.tipo === 'entrata'))))
-  return [...amtInRitardo(d, mese, oggi), ...attese].sort((a, b) => a.giorno.localeCompare(b.giorno))
-}
+/** Entrate attese nel mese: quelle da incassare e le entrate fisse non ancora arrivate, che dal loro giorno contano da sole. */
+export const entrateAttese = (d: DatiBudget, mese: string, oggi: string): Voce[] =>
+  vociDelMese(d, mese).filter((v) => v.daIncassare || (v.origine === 'ricorrente' && v.tipo === 'entrata' && v.giorno > oggi))
+    .sort((a, b) => a.giorno.localeCompare(b.giorno))
